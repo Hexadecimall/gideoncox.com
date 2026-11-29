@@ -233,7 +233,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=quickfix-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-build-1');
   const manifest = findCargoManifest(project.dir, source);
   if (job.target === 'clippy') {
     print(output, `Checking ${manifest ?? source} with Clippy`);
@@ -247,13 +247,17 @@ async function rustBuild(job, settings, output) {
   }
   if (manifest) {
     print(output, `Building ${manifest} with Cargo`);
-    const { code, binary, executable, buildOutput, diagnostics } = await compileCargo(project.dir, manifest, source, output);
+    const buildOnly = job.target === 'cargo-build';
+    const { code, binary, executable, buildOutput, diagnostics } =
+      await compileCargo(project.dir, manifest, source, output, { buildOnly });
     const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
     postMessage({ cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics ?? []) });
     if (code) return { code };
     postMessage({ buildOutput });
+    if (buildOnly) return { code };
     return runProgram(binary, executable, settings.args ?? [], project, output, job.stdin);
   }
+  if (job.target === 'cargo-build') throw new Error('No Cargo.toml in this file’s project.');
   const { compileRust } = await import('./rustc.js?v=registry-1');
   print(output, `Compiling ${source}`);
   const { code, binary } = await compileRust(project.dir, source, output);
@@ -271,7 +275,7 @@ self.addEventListener('message', async ({ data: job }) => {
   }
   const output = new TerminalOutput();
   try {
-    const settings = job.target === 'clippy' ? {} : readSettings(job);
+    const settings = job.target === 'clippy' || job.target === 'cargo-build' ? {} : readSettings(job);
     const build = BROWSER_COMPILERS.get(job.command);
     if (!build) throw new Error('Unsupported browser compiler.');
     const result = await build(job, settings, output);

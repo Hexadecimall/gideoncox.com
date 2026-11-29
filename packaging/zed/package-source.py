@@ -52,7 +52,7 @@ host toolchain for build dependencies. From this directory:
 
     cargo +1.98.1 fetch --locked --target wasm32-unknown-unknown
     cargo +1.98.1 install wasm-bindgen-cli --version 0.2.120 --locked --root tools
-    sh build.sh --features threads-sidebar-web
+    sh build.sh --features threads-sidebar-web,git-web
 
 Output is written to pkg/. The project-local Cargo configuration pins release
 optimization to level 3, fat LTO and one codegen unit. Browser builds use a

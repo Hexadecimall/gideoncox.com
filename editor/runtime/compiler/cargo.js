@@ -313,7 +313,7 @@ export async function checkRustFile(directory, source, output) {
   return { code: result.code, diagnostics };
 }
 
-export async function compileCargo(directory, manifest, source, output, { clippy = false } = {}) {
+export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false } = {}) {
   const [cargoModule, compiler] = await Promise.all([
     loadModule('cargo.wasm.gz'), loadRustToolchain(clippy ? CLIPPY : undefined),
   ]);
@@ -360,7 +360,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   };
 
   let selected;
-  if (!clippy) {
+  if (!clippy && !buildOnly) {
     const metadata = await cargo(['metadata', '--no-deps', '--format-version', '1']);
     if (metadata.code) return { code: metadata.code };
     const project = messages(metadata.stdout).find(entry => Array.isArray(entry.packages));
@@ -368,7 +368,8 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     selected = packageTarget(project, path, `${PROJECT}/${source}`);
   }
   const build = await cargo([
-    ...(selected ? ['build', '--package', selected.pkg.name, '--bin', selected.target.name] : ['check']), '--target', TARGET,
+    clippy ? 'check' : 'build',
+    ...(selected ? ['--package', selected.pkg.name, '--bin', selected.target.name] : []), '--target', TARGET,
     '--target-dir', BUILD, '--message-format=json-render-diagnostics', '-j1',
   ]);
   let executable;
@@ -382,7 +383,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   }
   if (build.code) return { code: build.code, diagnostics };
   const buildOutput = buildScriptOutput(root, cargoMessages);
-  if (clippy) return { code: 0, diagnostics, buildOutput };
+  if (!selected) return { code: 0, diagnostics, buildOutput };
   const binary = executable?.startsWith(BUILD + '/') && lookup(root, executable)?.data;
   if (!binary?.length) throw new Error('Cargo produced no WebAssembly executable.');
   return { code: 0, binary, executable: selected.target.name, diagnostics, buildOutput };

@@ -307,6 +307,22 @@ test('standalone Rust still builds with the bundled rustc', async () => {
   assert.match(standalone.output, /standalone rustc/);
 });
 
+test('Cargo Build compiles a library workspace from its manifest without running a binary', async () => {
+  const files = {
+    'Cargo.toml': '[workspace]\nmembers = ["math"]\nresolver = "2"\n',
+    'math/Cargo.toml': '[package]\nname = "math"\nversion = "0.1.0"\nedition = "2021"\n',
+    'math/src/lib.rs': 'pub fn double(x: i32) -> i32 { x * 2 }',
+  };
+  const build = await run({ command: 'browser-rust', target: 'cargo-build', script: 'Cargo.toml', files });
+  assert.equal(build.code, 0, build.output);
+  assert.ok(build.buildOutput.manifests.includes('math/Cargo.toml'));
+  assert.ok(!build.ranProgram);
+  const invalid = await run({ command: 'browser-rust', target: 'cargo-build', script: 'math/src/lib.rs',
+    files: { ...files, 'math/src/lib.rs': 'pub fn double(x: i32) -> i32 { missing(x) }' } });
+  assert.notEqual(invalid.code, 0);
+  assert.match(invalid.output, /cannot find function/);
+});
+
 test('Cargo builds the selected Rust binary with a workspace path dependency', async () => {
   const files = {
     'Cargo.toml': '[workspace]\nmembers = ["app", "message"]\nresolver = "2"\n',
