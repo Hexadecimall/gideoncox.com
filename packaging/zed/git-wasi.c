@@ -530,6 +530,11 @@ int main(int argc, char **argv)
         code = add_remote(repo, argv[2], argv[3]);
     } else if (!strcmp(argv[1], "remote-remove") && argc == 3) {
         code = git_remote_delete(repo, argv[2]) < 0 ? git_wasi_fail("Removing the Git remote") : 0;
+    } else if (!strcmp(argv[1], "remotes-containing-head") && argc == 2) {
+        code = git_wasi_remotes_containing_head(repo);
+    } else if (!strcmp(argv[1], "reset") && argc == 4 &&
+        (!strcmp(argv[2], "soft") || !strcmp(argv[2], "mixed"))) {
+        code = git_wasi_reset(repo, argv[3], !strcmp(argv[2], "soft") ? GIT_RESET_SOFT : GIT_RESET_MIXED);
     } else if (!strcmp(argv[1], "switch-branch") && argc == 3) {
         code = git_wasi_switch_branch(repo, argv[2]);
     } else if (!strcmp(argv[1], "create-branch") && argc == 4) {

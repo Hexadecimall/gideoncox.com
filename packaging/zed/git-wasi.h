@@ -11,6 +11,8 @@ int git_wasi_raw_commit(git_repository *repo, const char *revision);
 int git_wasi_commit_files(git_repository *repo, const char *revision, int include_shallow);
 int git_wasi_find_rename(char **source, git_repository *repo, git_tree *parent, git_tree *tree, const char *path);
 
+int git_wasi_remotes_containing_head(git_repository *repo);
+int git_wasi_reset(git_repository *repo, const char *revision, git_reset_t mode);
 int git_wasi_switch_branch(git_repository *repo, const char *name);
 int git_wasi_create_branch(git_repository *repo, const char *name, const char *base);
 int git_wasi_rename_branch(git_repository *repo, const char *name, const char *new_name);

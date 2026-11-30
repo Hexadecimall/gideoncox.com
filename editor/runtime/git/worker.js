@@ -1,4 +1,4 @@
-import { GitWasiWorktree, MAX_GIT_OUTPUT } from './repository.js?v=git-stash-1';
+import { GitWasiWorktree, MAX_GIT_OUTPUT } from './repository.js?v=uncommit-1';
 
 import { loadVersionedModule } from '../compiler/assets.js?v=rustfmt-cache-1';
 
@@ -17,7 +17,7 @@ const writesWorktree = new Set([
 ]);
 const writesMetadata = new Set([
   'init', 'stage', 'set-index-text', 'stage-deletion', 'unstage', 'commit', 'rename-branch', 'delete-branch', ...writesWorktree,
-  'remote-add', 'remote-remove', 'stash-drop',
+  'remote-add', 'remote-remove', 'stash-drop', 'reset',
 ]);
 
 const MAX_GIT_INPUT = 16 * 1024 * 1024;

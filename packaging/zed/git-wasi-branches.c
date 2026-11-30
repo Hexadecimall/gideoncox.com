@@ -194,3 +194,64 @@ int git_wasi_delete_branch(git_repository *repo, const char *name, int remote, i
     git_reference_free(branch);
     return code < 0 ? git_wasi_fail("Deleting the Git branch") : code;
 }
+
+int git_wasi_remotes_containing_head(git_repository *repo)
+{
+    git_reference *head = NULL;
+    int code = git_repository_head(&head, repo);
+    if (code == GIT_EUNBORNBRANCH || code == GIT_ENOTFOUND)
+        return 0;
+    git_branch_iterator *branches = NULL;
+    if (code == 0)
+        code = git_branch_iterator_new(&branches, repo, GIT_BRANCH_REMOTE);
+    git_reference *branch = NULL;
+    git_branch_t type;
+    while (code == 0 && (code = git_branch_next(&branch, &type, branches)) == 0) {
+        const char *name = git_reference_shorthand(branch);
+        const size_t len = strlen(name);
+        if (len < 5 || strcmp(name + len - 5, "/HEAD")) {
+            git_reference *resolved = NULL;
+            code = git_reference_resolve(&resolved, branch);
+            if (code == 0) {
+                const git_oid *tip = git_reference_target(resolved);
+                const git_oid *commit = git_reference_target(head);
+                int contains = git_oid_equal(tip, commit) ? 1 : git_graph_descendant_of(repo, tip, commit);
+                if (contains < 0)
+                    code = contains;
+                else if (contains)
+                    git_wasi_field(name);
+            }
+            git_reference_free(resolved);
+        }
+        git_reference_free(branch);
+    }
+    git_branch_iterator_free(branches);
+    git_reference_free(head);
+    return code == GIT_ITEROVER ? 0 : git_wasi_fail("Checking remote branches for this commit");
+}
+
+int git_wasi_reset(git_repository *repo, const char *revision, git_reset_t mode)
+{
+    git_annotated_commit *target = NULL;
+    git_reference *head = NULL;
+    git_reference *original = NULL;
+    int code = git_annotated_commit_from_revspec(&target, repo, revision);
+    if (code == 0) {
+        code = git_repository_head(&head, repo);
+        if (code == GIT_EUNBORNBRANCH)
+            code = 0;
+    }
+    if (code == 0)
+        code = git_reset_from_annotated(repo, target, mode, NULL);
+    if (code == 0 && head)
+        code = git_reference_create(&original, repo, "ORIG_HEAD", git_reference_target(head), 1, NULL);
+    else if (code == 0) {
+        code = git_reference_remove(repo, "ORIG_HEAD");
+        if (code == GIT_ENOTFOUND)
+            code = 0;
+    }
+    git_reference_free(original);
+    git_reference_free(head);
+    git_annotated_commit_free(target);
+    return code < 0 ? git_wasi_fail("Resetting the commit") : 0;
+}

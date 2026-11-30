@@ -180,6 +180,31 @@ test('the browser Git worker can reopen a repository and preserve its real Git i
   }
   const side = looseCommit([initialSha], 'Independent change\n\nÉdit [literal]');
   const merge = looseCommit([nextSha.slice(0, -1), side.sha], 'Merge two branches');
+  const tip = nextSha.slice(0, -1);
+  const pushed = [
+    ...reopened.metadata, side.object, merge.object,
+    ['.git/refs/remotes/origin/feature', encoder.encode(tip + '\n')],
+    ['.git/refs/remotes/origin/main', encoder.encode(merge.sha + '\n')],
+    ['.git/refs/remotes/origin/HEAD', encoder.encode('ref: refs/remotes/origin/main\n')],
+    ['.git/refs/remotes/other/side', encoder.encode(side.sha + '\n')],
+  ];
+  const remoteBranches = await run(pushed, [['remotes-containing-head']]);
+  assert.deepEqual(decoder.decode(remoteBranches.results[0]).split('\0').filter(Boolean).sort(),
+    ['origin/feature', 'origin/main']);
+  const stagedFile = encoder.encode('kept staged\n');
+  const stagedBeforeReset = await run(pushed, [['set-index-text', path, 'false']], stagedFile);
+  const files = [[path, encoder.encode('kept unstaged\n')], ignored];
+  const soft = await run([...stagedBeforeReset.metadata, ...files], [['reset', 'soft', 'HEAD^'], ['resolve', 'HEAD'],
+    ['read-index', path], ['diff', 'index-worktree'], ['resolve', 'ORIG_HEAD']]);
+  assert.equal(soft.worktree, null);
+  assert.equal(decoder.decode(soft.results[1]), initialSha + '\0');
+  assert.deepEqual(soft.results[2], stagedFile);
+  assert.match(decoder.decode(soft.results[3]), /\+kept unstaged/);
+  assert.equal(decoder.decode(soft.results[4]), tip + '\0');
+  const mixed = await run([...stagedBeforeReset.metadata, ...files], [['reset', 'mixed', 'HEAD^'], ['read-index', path]]);
+  assert.equal(mixed.worktree, null);
+  assert.equal(decoder.decode(mixed.results[1]), 'one\n');
+  await assert.rejects(run(soft.metadata, [['reset', 'soft', 'HEAD^']]), /Resetting the commit/);
   const merged = await run([
     ...reopened.metadata, side.object, merge.object,
     ['.git/refs/heads/main', encoder.encode(`${merge.sha}\n`)],

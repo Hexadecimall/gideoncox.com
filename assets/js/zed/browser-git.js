@@ -6,7 +6,7 @@ const READ_OPERATIONS = new Set([
   'head', 'status', 'branches', 'show', 'read-index', 'read-head', 'read-tree', 'read-blob',
   'resolve', 'diff', 'diff-stat', 'blame-revision', 'blame-buffer', 'history',
   'search-commits', 'read-commit', 'commit-files',
-  'remotes', 'branch-remote', 'stash-list',
+  'remotes', 'branch-remote', 'stash-list', 'remotes-containing-head',
 ]);
 
 function needsOnlyTrackedContents(operations) {
@@ -38,7 +38,7 @@ function blameFiles(snapshot, operations) {
 }
 
 export class BrowserGit {
-  constructor(makeWorker = () => new Worker('/editor/runtime/git/worker.js?v=offline-blame-1', { type: 'module' })) {
+  constructor(makeWorker = () => new Worker('/editor/runtime/git/worker.js?v=uncommit-1', { type: 'module' })) {
     this.makeWorker = makeWorker;
     this.pending = new Map();
     this.nextId = 0;
