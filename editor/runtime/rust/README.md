@@ -3,14 +3,17 @@
 The worker starts rust-analyzer on demand for Rust files in Zed's browser
 workspace. It uses the workspace's virtual files, a source snapshot of Rust's
 standard libraries for `wasm32-wasip1`, and target metadata from Rust 1.98.1.
-The first server start downloads both compressed assets from this site.
+The first server start caches both compressed assets by version. Concurrent
+worktrees share the compiled rust-analyzer module and read-only standard-library
+sources. Each worktree has its own server memory, project files and diagnostics.
 
 Standalone Rust files, local Cargo packages, Cargo path dependencies, and
 `rust-project.json` workspaces use rust-analyzer's crate graph and native
 diagnostics. A local Cargo manifest supplies package names, editions, library
-and binary roots, and default feature flags. Registry dependency resolution,
-procedural macros, and opening definitions in the bundled
-standard library through Zed's project filesystem remain pending.
+and binary roots, and default feature flags. Cargo supplies the resolved registry
+dependencies after a successful build. Go to Definition opens source files from
+those dependencies and from the bundled standard library. Procedural macro
+expansion remains pending.
 
 [Run and Build](../compiler/README.md) uses browser-hosted Cargo for an
 offline WebAssembly build when the Rust file is in a Cargo package. Local

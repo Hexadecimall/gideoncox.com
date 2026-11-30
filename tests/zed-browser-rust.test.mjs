@@ -162,3 +162,49 @@ test('restoring registry sources requires matching Cargo inputs and Rust toolcha
   assert.notEqual(await firstKey(), first);
 
 });
+
+test('concurrent Rust worktrees share code and immutable source bytes, and release them on exit', async t => {
+  const { unpackStandardLibrary } = await import('../editor/runtime/rust/standard-library.js');
+  const stdlib = unpackStandardLibrary(bytes.encode(JSON.stringify({
+    info: {}, source: { 'fixture.rs': "pub const ICON: char = '★';", 'other.rs': '//' },
+  })));
+  const source = stdlib.files.get(SYSROOT + '/fixture.rs');
+  assert.equal(new TextDecoder().decode(source), "pub const ICON: char = '★';");
+  assert.ok(source.buffer instanceof SharedArrayBuffer);
+  assert.equal(source.buffer, stdlib.files.get(SYSROOT + '/other.rs').buffer);
+
+  let loads = 0;
+  const messages = [];
+  const service = new BrowserRust({ list_browser_paths: async () => '[]' }, () => {
+    const worker = new EventTarget();
+    worker.terminate = () => {};
+    worker.postMessage = message => {
+      if (message.type === 'start') {
+        messages.push(message);
+        worker.dispatchEvent(new MessageEvent('message', { data: { type: 'ready' } }));
+      }
+    };
+    return worker;
+  }, undefined, async () => {
+    loads++;
+    if (loads === 1) throw Error('Download interrupted');
+    return { wasmModule: await WebAssembly.compile(Uint8Array.of(0,97,115,109,1,0,0,0)), stdlib };
+  });
+  globalThis.crossOriginIsolated = true;
+  t.after(() => { service.close(); delete globalThis.crossOriginIsolated; });
+  async function open(name) {
+    const { id } = await service.processOpen({ command: 'rust-analyzer', cwd: root + '/' + name });
+    return { id, process: service.get(id) };
+  }
+  assert.equal(await (await open('retry')).process.ready, false);
+  const [one, two] = await Promise.all([open('one'), open('two')]);
+  assert.deepEqual(await Promise.all([one.process.ready, two.process.ready]), [true, true]);
+  assert.equal(loads, 2);
+  assert.notEqual(one.process.worker, two.process.worker);
+  assert.equal(messages[0].wasmModule, messages[1].wasmModule);
+  assert.equal(messages[0].stdlib, messages[1].stdlib);
+  await service.processClose(one.id);
+  assert.ok(service.runtime);
+  await service.processClose(two.id);
+  assert.equal(service.runtime, undefined);
+});

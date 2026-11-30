@@ -1,21 +1,25 @@
 const CACHE_NAME = 'zed-editor-wasm-v1';
 const WASM_PATH = '/assets/vendor/zed/pkg/zed_browser_probe_bg.wasm';
 
-export async function editorWasmResponse(build, {
+export function editorWasmResponse(build, options) {
+  return versionedAssetResponse(WASM_PATH, build, CACHE_NAME, options);
+}
+
+export async function versionedAssetResponse(path, build, cacheName, {
   gzip = false, cacheBeforeCompile = false, cacheStorage = globalThis.caches, request = fetch,
 } = {}) {
-  const url = `${WASM_PATH}${gzip ? '.gz' : ''}?v=${build}`;
-  const cache = await cacheStorage?.open(CACHE_NAME).catch(() => undefined);
+  const url = `${path}${gzip ? '.gz' : ''}?v=${build}`;
+  const cache = await cacheStorage?.open(cacheName).catch(() => undefined);
   const match = () => cache?.match(url).catch(() => undefined);
   const hit = await match();
   let response = hit ?? await request(url, { cache: 'no-cache' });
 
   async function pruneOldBuilds() {
-    // Keep the current and previous versions for editor tabs still on an older release.
+    // Keep the current and previous versions for tabs still on an older release.
     const previous = (await cache.keys()).filter(request => {
       const cached = new URL(request.url);
-      const isEditor = cached.pathname === WASM_PATH || cached.pathname === `${WASM_PATH}.gz`;
-      return isEditor && cached.pathname + cached.search !== url;
+      const sameAsset = cached.pathname === path || cached.pathname === `${path}.gz`;
+      return sameAsset && cached.pathname + cached.search !== url;
     });
     await Promise.all(previous.slice(0, -1).map(request => cache.delete(request)));
   }

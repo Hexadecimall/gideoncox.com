@@ -1,6 +1,7 @@
 import { Directory, Fd, File, OpenFile, PreopenDirectory, ConsoleStdout } from './wasi/index.js';
 import { WASIFarm, wait_async_polyfill } from './wasi-threads.js';
-import { browserRustProject, SYSROOT } from './project.js?v=cargo-analysis-1';
+import { browserRustProject, SYSROOT } from './project.js?v=shared-analyzer-1';
+import { TOOLCHAIN } from './standard-library.js';
 import { LspFrames, applyDocumentChanges, documentReplacement, lspFrame } from '/assets/js/zed/lsp-stream.js?v=document-edits-1';
 import { createRustfmt, rustfmtConfig } from './rustfmt/format.js?v=1';
 import { filePath, fileUri, RustDiagnostics } from './diagnostics.js?v=quickfix-1';
@@ -16,7 +17,7 @@ const formatRust = createRustfmt();
 let waiting;
 let rootPath;
 let projectFiles;
-const standardFiles = new Map();
+let standardFiles;
 let registries = [];
 const registryFiles = new Map();
 const generatedFiles = new Map();
@@ -64,11 +65,16 @@ function fileParts(root, path, create) {
   return { directory, name };
 }
 
-function writeFile(path, bytes) {
+function writeFile(path, bytes, readonly = false) {
   const parent = fileParts(filesystem, path, bytes !== null);
   if (!parent) return;
   if (bytes === null) parent.directory.contents.delete(parent.name);
-  else parent.directory.contents.set(parent.name, new File(bytes));
+  else if (readonly) {
+    // File normally copies its input. Standard sources already have a shared backing store.
+    const file = new File([], { readonly: true });
+    file.data = bytes;
+    parent.directory.contents.set(parent.name, file);
+  } else parent.directory.contents.set(parent.name, new File(bytes));
 }
 
 class Output extends Fd {
@@ -127,7 +133,7 @@ function toolQuery(args) {
     else if (first === '--print' && second === 'cfg') stdout = toolchain.cfg;
     else if (first === '-Z' && second === 'unstable-options' && third === '--print' && fourth === 'target-spec-json') {
       stdout = toolchain.targetSpec;
-    } else if (first === '--print' && second === 'sysroot') stdout = '/toolchain/rust\n';
+    } else if (first === '--print' && second === 'sysroot') stdout = TOOLCHAIN + '\n';
   }
   if (stdout !== undefined) return { status: 0, stdout };
   return { status: 127, stderr: 'This tool command is unavailable in the browser workspace.' };
@@ -269,30 +275,14 @@ function handleLsp(message) {
   send(message);
 }
 
-async function decompressed(filename, mime) {
-  const response = await fetch(new URL(filename, import.meta.url));
-  if (!response.ok || !response.body) throw new Error(`Could not load ${filename}.`);
-  return new Response(response.body.pipeThrough(new DecompressionStream('gzip')), {
-    headers: { 'Content-Type': mime },
-  });
-}
-
-async function start(root, files) {
+async function start({ root, files, wasmModule, stdlib }) {
   rootPath = root;
   projectFiles = new Map(files);
   const preopen = new PreopenDirectory('/', new Map());
   filesystem = preopen.dir;
-  const [wasmModule, stdlib] = await Promise.all([
-    WebAssembly.compileStreaming(decompressed('./rust-analyzer.wasm.gz?v=1', 'application/wasm')),
-    decompressed('./sysroot.json.gz?v=1', 'application/json').then(response => response.json()),
-  ]);
   toolchain = stdlib.info;
-  for (const [name, source] of Object.entries(stdlib.source)) {
-    const path = `${SYSROOT}/${name}`;
-    const bytes = encoder.encode(source);
-    standardFiles.set(path, bytes);
-    writeFile(path, bytes);
-  }
+  standardFiles = stdlib.files;
+  for (const [path, bytes] of standardFiles) writeFile(path, bytes, true);
   for (const [path, bytes] of projectFiles) writeFile(path, bytes);
   wait_async_polyfill();
   const memory = new WebAssembly.Memory({ initial: 1024, maximum: 16384, shared: true });
@@ -329,7 +319,7 @@ async function start(root, files) {
 
 addEventListener('message', async ({ data }) => {
   try {
-    if (data.type === 'start') await start(data.root, data.files);
+    if (data.type === 'start') await start(data);
     else if (data.type === 'lsp') await handleLsp(data.message);
     else if (data.type === 'registry') updateRegistry(data.snapshots);
     else if (data.type === 'build-output') updateBuildOutput(data.packages);

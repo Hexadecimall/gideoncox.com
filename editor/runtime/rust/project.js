@@ -1,6 +1,7 @@
 import { parse as parseToml } from './toml/index.js';
 
-export const SYSROOT = '/toolchain/rust/library';
+import { SYSROOT } from './standard-library.js';
+export { SYSROOT };
 const editions = new Set(['2015', '2018', '2021', '2024']);
 const decoder = new TextDecoder();
 const sourceFile = path => path.endsWith('.rs');
@@ -180,7 +181,10 @@ export function browserRustProject(files, root, buildOutputs = new Map(), regist
   if (supplied) {
     try {
       const project = JSON.parse(decoder.decode(supplied));
-      if (Array.isArray(project.crates)) return { sysroot_src: SYSROOT, ...project };
+      if (Array.isArray(project.crates)) {
+        if (project.sysroot_src === '/toolchain/rust/library') project.sysroot_src = SYSROOT;
+        return { sysroot_src: SYSROOT, ...project };
+      }
     } catch { /* Keep editing possible while the project description is incomplete. */ }
   }
   const crates = rustProjectFromCargo(files, root, buildOutputs);

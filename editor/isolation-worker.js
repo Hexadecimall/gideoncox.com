@@ -68,7 +68,9 @@ function withIsolation(response) {
   const headers = new Headers(response.headers);
   headers.set('Cross-Origin-Opener-Policy', 'same-origin');
   headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
-  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  // WebKit can expose an empty stream even for statuses that forbid a body.
+  const body = [204, 205, 304].includes(response.status) ? null : response.body;
+  return new Response(body, { status: response.status, statusText: response.statusText, headers });
 }
 
 self.addEventListener('fetch', event => {

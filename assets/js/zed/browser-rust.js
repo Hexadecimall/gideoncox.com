@@ -1,12 +1,28 @@
-import { BrowserLanguageServer } from './browser-language-server.js?v=rust-cache-1';
+import { BrowserLanguageServer } from './browser-language-server.js?v=shared-analyzer-1';
 
+import { SYSROOT } from '../../../editor/runtime/rust/standard-library.js';
 import { isCargoInput, restoreRegistries } from '../../../editor/runtime/rust/registry-cache.js?v=1';
 
 const MAX_GENERATED_BYTES = 8 * 1024 * 1024;
 const MAX_BUILD_PACKAGES = 32;
 
+function loadRustRuntime(signal) {
+  const worker = new Worker('/editor/runtime/rust/load-runtime.js?v=1', { type: 'module' });
+  return new Promise((resolve, reject) => {
+    signal.onabort = () => reject(new Error('Rust language server startup was cancelled.'));
+    worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data);
+    worker.onerror = event => reject(new Error(event.message || 'Could not prepare rust-analyzer.'));
+    worker.onmessageerror = () => reject(new Error('Could not share the Rust runtime.'));
+    worker.postMessage({});
+  }).finally(() => {
+    signal.onabort = null;
+    worker.terminate();
+  });
+}
+
 export class BrowserRust extends BrowserLanguageServer {
-  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=cargo-analysis-1', { type: 'module' }), checkOnSave) {
+  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=shared-analyzer-1', { type: 'module' }),
+    checkOnSave, loadRuntime = loadRustRuntime) {
     super(zed, {
       command: 'rust-analyzer', makeWorker,
       includePath: path => isCargoInput(path) || /\.(?:rs|toml|json|md|txt)$/.test(path),
@@ -17,6 +33,17 @@ export class BrowserRust extends BrowserLanguageServer {
     this.registries = new Map();
     this.buildRevision = 0;
     this.checkOnSave = checkOnSave;
+    this.prepareRuntime = () => {
+      if (!this.runtime) {
+        this.loading = new AbortController();
+        const pending = loadRuntime(this.loading.signal).catch(error => {
+          if (this.runtime === pending) this.runtime = undefined;
+          throw error;
+        });
+        this.runtime = pending;
+      }
+      return this.runtime;
+    };
   }
 
   async restoreProject(server, files) {
@@ -33,6 +60,13 @@ export class BrowserRust extends BrowserLanguageServer {
   async processOpen(options) {
     const process = await super.processOpen(options);
     const server = this.get(process.id);
+    server.onExit = () => {
+      if (![...this.running.values()].some(process => process.exitCode === null)) {
+        this.loading?.abort();
+        this.loading = undefined;
+        this.runtime = undefined;
+      }
+    };
     server.prepareLocations = result => this.prepareLocations(result, server.root);
     this.refreshRegistry(server);
     server.ready.then(ready => {
@@ -57,23 +91,32 @@ export class BrowserRust extends BrowserLanguageServer {
   }
 
   prepareLocations(result, root) {
-    if (!result || !this.registries.size) return;
+    if (!result) return;
     const paths = new Set();
     for (const location of Array.isArray(result) ? result : [result]) {
       const uri = location?.targetUri ?? location?.uri ?? location?.location?.uri;
-      if (typeof uri === 'string' && uri.startsWith('file:///cargo-home/registry/src/')) {
+      if (typeof uri === 'string' && (uri.startsWith('file:///cargo-home/registry/src/') || uri.startsWith('file://' + SYSROOT + '/'))) {
         try { paths.add(decodeURIComponent(new URL(uri).pathname)); }
         catch { /* Other language-server locations pass through unchanged. */ }
       }
     }
     if (!paths.size) return;
     const writes = [];
-    for (const snapshot of this.snapshotsFor(root)) {
-      for (const { files } of snapshot.libraries) {
-        for (const [path, bytes] of files) {
-          if (paths.delete(path)) {
-            // Opening the same definition again must preserve edits to its buffer or file.
-            writes.push(this.zed.read_browser_file(path).catch(() => this.zed.write_browser_file(path, bytes)));
+    const materialize = (path, bytes) => this.zed.read_browser_file(path)
+      .catch(() => this.zed.write_browser_file(path, bytes));
+    for (const path of paths) {
+      if (!path.startsWith(SYSROOT + '/') || !this.runtime) continue;
+      paths.delete(path);
+      writes.push(this.runtime.then(({ stdlib }) => {
+        const bytes = stdlib.files.get(path);
+        if (bytes) return materialize(path, bytes);
+      }));
+    }
+    if (paths.size) {
+      for (const snapshot of this.snapshotsFor(root)) {
+        for (const { files } of snapshot.libraries) {
+          for (const [path, bytes] of files) {
+            if (paths.delete(path)) writes.push(materialize(path, bytes));
           }
         }
       }

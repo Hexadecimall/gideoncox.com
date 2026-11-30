@@ -79,3 +79,16 @@ test('public runtime cache excludes credentials, partial responses and toolchain
   }
   assert.equal(files.size, 0);
 });
+
+test('bodyless statuses keep isolation headers when WebKit supplies an empty stream', async () => {
+  const { request, network } = worker();
+  for (const status of [204, 205, 304]) {
+    network.response = {
+      clone: () => ({ status, headers: new Headers(), body: new ReadableStream() }),
+    };
+    const response = await request('/editor/status');
+    assert.equal(response.status, status);
+    assert.equal(response.body, null);
+    assert.equal(response.headers.get('Cross-Origin-Embedder-Policy'), 'require-corp');
+  }
+});

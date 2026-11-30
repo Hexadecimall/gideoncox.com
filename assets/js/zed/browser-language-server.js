@@ -239,6 +239,7 @@ class BrowserLspProcess {
     this.error = encoder.encode(reason);
     this.finishStarting(false);
     this.worker?.terminate();
+    this.onExit?.();
     this.reader?.();
   }
 }
