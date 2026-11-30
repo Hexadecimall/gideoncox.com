@@ -7,24 +7,61 @@ function sameBytes(first, second) {
 
 // Cargo resolves against a snapshot. Only replace the version it actually read.
 export function saveCargoLockfile(zed, root, update) {
-  return saveCargoFile(zed, root, update, 'Cargo.lock');
+  return saveCargoDependencyEdit(zed, root, [], update);
 }
 
 export function saveCargoManifest(zed, root, update) {
-  if (!(update.original instanceof Uint8Array)) throw new Error('Missing original Cargo manifest.');
-  return saveCargoFile(zed, root, update, 'Cargo.toml');
+  return saveCargoDependencyEdit(zed, root, [update]);
 }
 
-async function saveCargoFile(zed, root, { path, bytes, original }, filename) {
+export async function saveCargoDependencyEdit(zed, root, manifests, lockfile) {
+  const files = manifests.map(update => {
+    if (!(update.original instanceof Uint8Array)) throw new Error('Missing original Cargo manifest.');
+    return cargoFile(zed, root, update, 'Cargo.toml');
+  });
+  if (lockfile) files.push(cargoFile(zed, root, lockfile, 'Cargo.lock'));
+  const paths = files.map(file => file.path).sort();
+  if (new Set(paths).size !== paths.length) throw new Error('Duplicate workspace Cargo file.');
+
+  async function commit() {
+    // Check the entire set before changing the first file. Single-file builds
+    // need only the check immediately before their write.
+    if (files.length > 1) {
+      for (const file of files) await file.needsWrite();
+    }
+    const written = [];
+    try {
+      for (const file of files) {
+        if (await file.needsWrite()) {
+          await file.write(file.bytes);
+          written.push(file);
+        }
+      }
+    } catch (error) {
+      // The lockfile is written last. Every earlier successful write replaced an existing manifest.
+      for (const file of written.reverse()) {
+        if (sameBytes(await file.read(), file.bytes)) await file.write(file.original);
+      }
+      throw error;
+    }
+  }
+  function acquire(index) {
+    if (!globalThis.navigator?.locks || index === paths.length) return commit();
+    return navigator.locks.request(`zed-cargo:${paths[index]}`, () => acquire(index + 1));
+  }
+  return acquire(0);
+}
+
+function cargoFile(zed, root, { path, bytes, original }, filename) {
   const parts = typeof path === 'string' ? path.split('/') : [];
   if (parts.pop() !== filename || parts.some(part =>
     !part || part === '.' || part === '..' || part === '.git' || /[\\\x00-\x1f]/.test(part))
     || !(bytes instanceof Uint8Array)) throw new Error('Invalid workspace Cargo file.');
   const absolute = `${root}/${path}`;
   const manifest = [root, ...parts, 'Cargo.toml'].join('/');
-  const save = async () => {
-    const folders = globalThis.zedLocalFolders;
-    const mounted = folders?.rootFor(absolute);
+  const folders = globalThis.zedLocalFolders;
+  const mounted = folders?.rootFor(absolute);
+  const read = async () => {
     let current;
     if (mounted) {
       if ((await folders.entry(manifest))?.kind !== 'file') throw new Error('The Cargo workspace no longer exists.');
@@ -35,11 +72,16 @@ async function saveCargoFile(zed, root, { path, bytes, original }, filename) {
       if (!entries.some(entry => !entry.isDirectory && entry.path === manifest)) throw new Error('The Cargo workspace no longer exists.');
       if (entries.some(entry => entry.path === absolute)) current = await zed.read_browser_file(absolute);
     }
-    if (sameBytes(current, bytes)) return;
-    if (!sameBytes(current, original)) throw new Error(`${path} changed during the build. Its current contents were kept.`);
-    if (mounted) await folders.write(absolute, bytes, { allowExisting: current !== undefined });
-    else await zed.write_browser_file(absolute, bytes);
+    return current;
   };
-  if (globalThis.navigator?.locks) await navigator.locks.request(`zed-cargo:${absolute}`, save);
-  else await save();
+  const needsWrite = async () => {
+    const current = await read();
+    if (sameBytes(current, bytes)) return false;
+    if (!sameBytes(current, original)) throw new Error(`${path} changed during the build. Its current contents were kept.`);
+    return true;
+  };
+  const write = data => mounted
+    ? folders.write(absolute, data, { allowExisting: original !== undefined })
+    : zed.write_browser_file(absolute, data);
+  return { path: absolute, bytes, original, read, needsWrite, write };
 }

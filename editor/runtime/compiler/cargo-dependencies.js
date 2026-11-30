@@ -26,12 +26,13 @@ export function cargoDependencyArgs(action, args, root, cwd) {
       result.push(arg);
       continue;
     }
+    const attached = /^-p=?(.+)$/.exec(arg);
     const equal = arg.indexOf('=');
-    const flag = equal < 0 ? arg : arg.slice(0, equal);
-    if (flag !== '--target' && !(action === 'add' && addValues.has(flag))) {
+    const flag = attached ? '-p' : equal < 0 ? arg : arg.slice(0, equal);
+    if (!['--target', '-p', '--package'].includes(flag) && !(action === 'add' && addValues.has(flag))) {
       throw new Error(`Unsupported browser option for cargo ${action}: ${flag}`);
     }
-    const value = equal < 0 ? args[++index] : arg.slice(equal + 1);
+    const value = attached?.[1] ?? (equal < 0 ? args[++index] : arg.slice(equal + 1));
     if (!value || value.startsWith('-')) throw new Error(`${flag} requires a value.`);
     result.push(flag, flag === '--path' ? dependencyPath(value, root, cwd) : value);
   }

@@ -49,7 +49,7 @@ async function run({ command = 'browser-cc', target = 'wasi', script, files, pro
         artifact = message.artifact;
         artifactOutput = output;
       }
-      if (message.cargoManifest) manifestEdit = message;
+      if (message.cargoManifests) manifestEdit = message;
       if (message.cargoLockfile) lockfile = message.cargoLockfile;
       if (message.buildOutput) buildOutput = message.buildOutput;
       if (message.cargoDiagnostics) cargoDiagnostics = message.cargoDiagnostics;
@@ -713,6 +713,54 @@ test('cargo test selects workspace members and runs their unit and integration s
   assert.doesNotMatch(custom.output, /test unit_ok/);
 });
 
+test('Cargo edits the selected workspace member from another package directory', async () => {
+  const pkg = name => `[package]\nname="${name}"\nversion="0.1.0"\nedition="2021"\n`;
+  const files = {
+    'Cargo.toml': '[workspace]\nmembers=["client","widget","other"]\nresolver="2"\n',
+    'client/Cargo.toml': pkg('client'), 'client/src/main.rs': 'fn main(){println!("{}", widget::answer())}',
+    'widget/Cargo.toml': pkg('widget'), 'widget/src/lib.rs': 'pub fn answer() -> u8 { 42 }',
+    'other/Cargo.toml': pkg('other'), 'other/src/lib.rs': '',
+  };
+  const job = { command: 'browser-rust', script: 'other/Cargo.toml', files, cargoDirectory: cwd + '/other' };
+  const add = await run({ ...job, target: 'cargo-add', programArgs: ['-pclient', '--path', '../widget'] });
+  assert.equal(add.code, 0, add.output);
+  const edits = add.manifestEdit.cargoManifests;
+  assert.deepEqual(edits.map(edit => edit.path), ['client/Cargo.toml']);
+  assert.deepEqual(edits[0].original, encoder.encode(files['client/Cargo.toml']));
+  files[edits[0].path] = new TextDecoder().decode(edits[0].bytes);
+  files['Cargo.lock'] = add.manifestEdit.lockfile.bytes;
+  const result = await run({ ...job, target: 'cargo-run', programArgs: ['--locked', '-p', 'client'] });
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /42/);
+  const remove = await run({ ...job, target: 'cargo-remove', programArgs: ['--package=client', 'widget'] });
+  assert.equal(remove.code, 0, remove.output);
+  assert.deepEqual(remove.manifestEdit.cargoManifests.map(edit => edit.path), ['client/Cargo.toml']);
+  assert.doesNotMatch(new TextDecoder().decode(remove.manifestEdit.cargoManifests[0].bytes), /widget/);
+  const missing = await run({ ...job, target: 'cargo-remove', programArgs: ['-p', 'missing', 'widget'] });
+  assert.notEqual(missing.code, 0);
+  assert.equal(missing.manifestEdit, undefined);
+});
+
+test('Cargo removes the last inherited dependency from the member and workspace manifests', async () => {
+  const root = '[workspace]\nmembers=["app", "widget"]\nresolver="2"\n';
+  const app = '[package]\nname="app"\nversion="0.1.0"\nedition="2021"\n';
+  const files = {
+    'Cargo.toml': root + '[workspace.dependencies]\nwidget={path="widget"}\n',
+    'app/Cargo.toml': app + '[dependencies]\nwidget.workspace=true\n',
+    'app/src/lib.rs': '', 'widget/src/lib.rs': '',
+    'widget/Cargo.toml': '[package]\nname="widget"\nversion="0.1.0"\nedition="2021"\n',
+  };
+  const result = await run({ command: 'browser-rust', script: 'Cargo.toml', cargoDirectory: cwd, files,
+    target: 'cargo-remove', programArgs: ['--package', 'app', 'widget'] });
+  assert.equal(result.code, 0, result.output);
+  const manifests = result.manifestEdit.cargoManifests;
+  assert.deepEqual(manifests.map(file => file.path).sort(), ['Cargo.toml', 'app/Cargo.toml']);
+  for (const file of manifests) {
+    assert.deepEqual(file.original, encoder.encode(files[file.path]));
+    assert.doesNotMatch(new TextDecoder().decode(file.bytes), /\[.*dependencies\]/);
+  }
+});
+
 test('Cargo adds and removes a renamed local dev dependency from a package subdirectory', async () => {
   const files = {
     'Cargo.toml': '[workspace]\nmembers=["app", "local crates/widget"]\nresolver="2"\n',
@@ -728,7 +776,7 @@ test('Cargo adds and removes a renamed local dev dependency from a package subdi
   assert.equal(add.code, 0, add.output);
   assert.equal(add.fetched.has('rustc.wasm.gz'), false);
   assert.equal(add.fetched.has('rust-sysroot.tar.gz'), false);
-  const manifest = new TextDecoder().decode(add.manifestEdit.cargoManifest.bytes);
+  const manifest = new TextDecoder().decode(add.manifestEdit.cargoManifests[0].bytes);
   assert.match(manifest, /\[dev-dependencies\]/);
   assert.match(manifest, /tool = .*path = "\.\.\/local crates\/widget"/);
   assert.match(manifest, /features = \["answer"\]/);
@@ -745,6 +793,6 @@ test('Cargo adds and removes a renamed local dev dependency from a package subdi
   assert.equal(remove.code, 0, remove.output);
   assert.equal(remove.fetched.has('rustc.wasm.gz'), false);
   assert.equal(remove.fetched.has('rust-sysroot.tar.gz'), false);
-  assert.doesNotMatch(new TextDecoder().decode(remove.manifestEdit.cargoManifest.bytes), /tool =/);
+  assert.doesNotMatch(new TextDecoder().decode(remove.manifestEdit.cargoManifests[0].bytes), /tool =/);
   await assert.rejects(run({ ...job, target: 'cargo-add', programArgs: ['--path=../../../elsewhere'] }), /outside the open project/);
 });

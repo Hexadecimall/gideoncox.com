@@ -99,6 +99,10 @@ each test in a fresh WebAssembly instance and reports the suite's exit code.
 
 In Zed's browser terminal, `cargo add itoa@1` adds a public dependency and
 `cargo remove itoa` removes it. Both commands save the manifest and lockfile.
+In a workspace, `cargo add -p client itoa@1` adds the dependency to the
+`client` package from any member directory. Use `cargo remove -p client itoa` to remove it.
+When Cargo removes the last member using an inherited dependency, it updates
+the workspace manifest as well.
 Dependency edits load Cargo on demand. The compiler and Rust standard library
 download when Cargo needs to compile code.
 Use `cargo add --path ../widget` to link a crate in the open project. Paths

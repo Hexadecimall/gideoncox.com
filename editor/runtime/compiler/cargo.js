@@ -549,12 +549,24 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   }
   if (dependencyEdit) {
     const { action, args } = dependencyEdit;
+    // Cargo resolves package specs and may also edit an inherited workspace dependency.
+    const paths = new Set([project.workspace_root + '/Cargo.toml', ...project.packages.map(pkg => pkg.manifest_path)]);
+    const originals = new Map();
+    for (const path of paths) {
+      if (path.startsWith(PROJECT + '/')) originals.set(path, lookup(root, path).data.slice());
+    }
     const result = await cargo([action, ...args]);
     if (result.code) return { code: result.code };
+    const manifests = [];
+    for (const [path, original] of originals) {
+      const bytes = lookup(root, path).data;
+      if (bytes.length !== original.length || bytes.some((byte, i) => byte !== original[i])) {
+        manifests.push({ path: path.slice(PROJECT.length + 1), bytes, original });
+      }
+    }
     const lock = lookup(root, project.workspace_root + '/Cargo.lock')?.data;
     return {
-      code: 0,
-      manifestBytes: lookup(root, path).data,
+      code: 0, manifests,
       lockfile: lock && { path: (project.workspace_root + '/Cargo.lock').slice(PROJECT.length + 1), bytes: lock },
     };
   }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { saveCargoLockfile, saveCargoManifest } from '../assets/js/zed/cargo-lockfile.js';
+import { saveCargoDependencyEdit, saveCargoLockfile, saveCargoManifest } from '../assets/js/zed/cargo-lockfile.js';
 import { BrowserRunBridge } from '../assets/js/zed/browser-run.js';
 import { createStdin, makeStdinReader } from '../editor/runtime/python/stdin.js';
 
@@ -348,6 +348,28 @@ test('requested C libraries are included before optional files and may exceed th
   assert.deepEqual(reads, [config, library]);
   assert.deepEqual(files.map(([path]) => path), [script, config, library]);
   assert.equal(files[2][1], bytes);
+});
+
+test('workspace dependency edits preserve concurrent changes and roll back a failed save', async () => {
+  const root = '/home/web/workspace';
+  const original = encode('[package]');
+  const manifest = { path: 'app/Cargo.toml', original, bytes: encode('[dependencies]') };
+  const lock = { path: 'Cargo.lock', original: encode('old'), bytes: encode('new') };
+  const files = new Map([[root + '/Cargo.toml', encode('[workspace]')], [root + '/app/Cargo.toml', original],
+    [root + '/Cargo.lock', encode('concurrent')]]);
+  const zed = {
+    list_browser_paths: async () => JSON.stringify([...files.keys()].map(path => ({ path }))),
+    read_browser_file: async path => files.get(path),
+    write_browser_file: async (path, bytes) => {
+      if (path.endsWith('.lock')) throw new Error('Write failed');
+      files.set(path, bytes);
+    },
+  };
+  await assert.rejects(saveCargoDependencyEdit(zed, root, [manifest], lock), /changed during/);
+  assert.deepEqual(files.get(root + '/app/Cargo.toml'), original);
+  files.set(root + '/Cargo.lock', lock.original);
+  await assert.rejects(saveCargoDependencyEdit(zed, root, [manifest], lock), /Write failed/);
+  assert.deepEqual(files.get(root + '/app/Cargo.toml'), original);
 });
 
 test('Cargo lockfile writes preserve changes made since the build snapshot', async () => {

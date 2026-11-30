@@ -1,4 +1,4 @@
-import { saveCargoLockfile, saveCargoManifest } from './cargo-lockfile.js?v=2';
+import { saveCargoLockfile, saveCargoDependencyEdit } from './cargo-lockfile.js?v=member-selection-1';
 import { createStdin } from '../../../editor/runtime/python/stdin.js';
 import { BUILD_CONFIG, CLANG_TARGETS, parseBuildConfig, clangLibraryPaths } from '../../../editor/runtime/compiler/build-settings.js?v=1';
 import { MAX_PROJECT, isLanguageProject, projectFiles, readProjectFile } from './browser-language-server.js?v=project-libs-1';
@@ -9,7 +9,7 @@ const PROGRAMS = new Map([
   ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=clang-project-options-1',
     targets: CLANG_TARGETS }],
   ['browser-zig', { label: 'Zig', worker: '/editor/runtime/compiler/worker.js?v=6', targets: ['wasi'] }],
-  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-clippy-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test'] }],
+  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-member-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test'] }],
 ]);
 const SESSION_PREFIX = 'browser-run:';
 const MAX_FILE = 2 * 1024 * 1024;
@@ -67,8 +67,8 @@ class BrowserTaskProcess {
     worker.addEventListener('message', ({ data }) => {
       if (this.exitCode !== null) return;
       if (data.chunk instanceof Uint8Array) this.append(data.chunk);
-      else if (data.cargoManifest && onManifest) {
-        this.savingProjectFiles = onManifest(data.cargoManifest, data.lockfile).catch(error => this.fail(error.message));
+      else if (data.cargoManifests && onManifest) {
+        this.savingProjectFiles = onManifest(data.cargoManifests, data.lockfile).catch(error => this.fail(error.message));
       }
       else if (data.cargoLockfile && onLockfile) {
         this.savingProjectFiles = onLockfile(data.cargoLockfile).catch(error => {
@@ -259,12 +259,12 @@ export class BrowserRunBridge {
     const worker = reusableClang ? this.takeClangWorker(program.worker) : this.makeWorker(program.worker);
     const retainWorker = reusableClang ? worker => this.retainClangWorker(worker) : undefined;
     const saveLock = command === 'browser-rust' ? lock => saveCargoLockfile(this.zed, root, lock) : undefined;
-    const saveManifest = (target === 'cargo-add' || target === 'cargo-remove') && (async (manifest, lock) => {
-      if (root + '/' + manifest.path !== script) throw new Error('Cargo returned an unexpected manifest.');
-      await saveCargoManifest(this.zed, root, manifest);
-      if (lock) await saveLock(lock);
-    });
-    const exitLabel = { 'cargo-test': 'Test exit code', 'cargo-check': 'Check exit code', 'cargo-tree': 'Cargo exit code', 'cargo-update': 'Cargo exit code' }[target] ?? 'Build exit code';
+    const saveManifest = (target === 'cargo-add' || target === 'cargo-remove') && ((manifests, lock) =>
+      saveCargoDependencyEdit(this.zed, root, manifests, lock));
+    const exitLabel = {
+      'cargo-test': 'Test exit code', 'cargo-check': 'Check exit code', 'cargo-tree': 'Cargo exit code',
+      'cargo-update': 'Cargo exit code', 'cargo-add': 'Cargo exit code', 'cargo-remove': 'Cargo exit code',
+    }[target] ?? 'Build exit code';
     const process = new BrowserTaskProcess(worker, program.label, data => {
       if (target !== 'linux-x86_64' && target !== 'linux-x86_64-static') {
         throw new Error('Unexpected browser build artifact.');
