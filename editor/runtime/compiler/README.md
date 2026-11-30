@@ -105,6 +105,9 @@ Use `cargo add --path ../widget` to link a crate in the open project. Paths
 are relative to the terminal’s current directory. For example,
 `cargo add --dev --path ../widget --rename fixture -F test-utils` adds a
 dev dependency with a feature enabled. Remove it with `cargo remove --dev fixture`.
+Run `cargo tree` to see the dependency graph for the browser's WASI target.
+Use `cargo tree -e features -i widget` to trace which packages enabled a
+feature on `widget`, or `cargo tree --target all` to include other platforms.
 Use `cargo check --workspace --all-targets` to type-check the workspace, or
 `cargo build -p widget --features tracing` to build one package with a feature enabled.
 Run `cargo build`, `cargo clippy`, or

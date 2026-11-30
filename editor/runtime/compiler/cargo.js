@@ -369,11 +369,11 @@ export async function checkRustFile(directory, source, output) {
   return { code: result.code, diagnostics };
 }
 
-export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, checkOnly = false, buildArgs = [], dependencyEdit, testArgs, runTest, onLockfile } = {}) {
+export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, checkOnly = false, buildArgs = [], treeArgs, dependencyEdit, testArgs, runTest, onLockfile } = {}) {
   const options = runTest ? testArguments(testArgs) : buildArguments(buildArgs);
   const loadCompiler = () => loadRustToolchain(clippy ? CLIPPY : undefined);
   // Preload in parallel for builds. Manifest edits and help usually need only Cargo.
-  const needsBuild = !dependencyEdit && options[0] !== '--help';
+  const needsBuild = !dependencyEdit && !treeArgs && options[0] !== '--help';
   const [cargoModule, preloaded] = await Promise.all([
     loadModule('cargo.wasm.gz'), needsBuild ? loadCompiler() : undefined,
   ]);
@@ -400,13 +400,13 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     for (const [name, bytes] of archive) writeFile(root.contents.get('sysroot'), '/' + name, bytes, true);
   });
 
-  const cargo = async ([subcommand, ...args]) => {
-    const stdout = capture(2 * MAX_TOOL_BYTES);
+  const cargo = async ([subcommand, ...args], writeStdout) => {
+    const stdout = writeStdout ? undefined : capture(2 * MAX_TOOL_BYTES);
     const stderr = cargoTerminalOutput(output);
     const code = await runRustTool({
       wasmModule: cargoModule, args: [CARGO, subcommand, '--manifest-path', path, ...args],
       env: runTest ? [...CARGO_ENV, `CARGO_TARGET_WASM32_WASIP1_RUNNER=${TEST_RUNNER}`] : CARGO_ENV,
-      directories: [mount('.', directory), mount('/', root)], stdout: stdout.write,
+      directories: [mount('.', directory), mount('/', root)], stdout: writeStdout ?? stdout.write,
       stderr: stderr.write,
       spawn: async request => {
         try {
@@ -444,18 +444,31 @@ export async function compileCargo(directory, manifest, source, output, { clippy
         catch (error) { return failure(error.message); }
       },
     }).finally(stderr.finish);
-    return { code, stdout: stdout.take() };
+    return { code, stdout: stdout?.take() };
   };
 
-  if (options[0] === '--help') {
-    const help = await cargo([runTest ? 'test' : checkOnly ? 'check' : 'build', '--help']);
-    output.write(help.stdout);
-    return { code: help.code };
+  if (options[0] === '--help' || treeArgs?.some(arg => arg === '--help' || arg === '-h')) {
+    const subcommand = treeArgs ? 'tree' : runTest ? 'test' : checkOnly ? 'check' : 'build';
+    return cargo([subcommand, '--help'], bytes => output.write(bytes));
   }
   const metadata = await cargo(['metadata', '--no-deps', '--format-version', '1']);
   if (metadata.code) return { code: metadata.code };
   const project = messages(metadata.stdout).find(entry => Array.isArray(entry.packages));
   if (!project) throw new Error('Cargo did not return workspace metadata.');
+  function saveLockfile() {
+    const lockPath = `${project.workspace_root}/Cargo.lock`;
+    if (!lockPath.startsWith(PROJECT + '/')) return;
+    const bytes = lookup(root, lockPath)?.data;
+    if (bytes) onLockfile?.(lockPath.slice(PROJECT.length + 1), bytes);
+  }
+  if (treeArgs) {
+    // Show dependencies for the same target as Build, unless the caller selects another.
+    const hasTarget = treeArgs.some(arg => arg === '--target' || arg.startsWith('--target='));
+    const args = hasTarget ? treeArgs : ['--target', TARGET, ...treeArgs];
+    const result = await cargo(['tree', ...args], bytes => output.write(bytes));
+    saveLockfile();
+    return { code: result.code };
+  }
   if (dependencyEdit) {
     const { action, args } = dependencyEdit;
     const result = await cargo([action, ...args]);
@@ -486,11 +499,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
       executable = message.executable;
     }
   }
-  const lockPath = `${project.workspace_root}/Cargo.lock`;
-  if (lockPath.startsWith(PROJECT + '/')) {
-    const bytes = lookup(root, lockPath)?.data;
-    if (bytes) onLockfile?.(lockPath.slice(PROJECT.length + 1), bytes);
-  }
+  saveLockfile();
   if (build.code) return { code: build.code, diagnostics };
   const buildOutput = buildScriptOutput(root, cargoMessages);
   buildOutput.registry = analysis.snapshot(cargoMessages, path => lookup(root, path));

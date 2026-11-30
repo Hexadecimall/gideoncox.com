@@ -335,6 +335,40 @@ test('Cargo Build compiles a library workspace from its manifest without running
   assert.equal(again.lockfile, undefined);
 });
 
+test('Cargo tree resolves features, inverse dependencies, targets, and the workspace lockfile', async () => {
+  const manifest = name => `[package]\nname="${name}"\nversion="0.1.0"\nedition="2021"\n`;
+  const files = {
+    'Cargo.toml': '[workspace]\nmembers=["app", "widget", "native"]\nresolver="2"',
+    'app/Cargo.toml': manifest('app') + '[dependencies]\nwidget={path="../widget",features=["extra"]}\n'
+      + `[target.'cfg(windows)'.dependencies]\nnative={path="../native"}`,
+    'widget/Cargo.toml': manifest('widget') + '[features]\nextra=[]',
+    'native/Cargo.toml': manifest('native'),
+    'app/src/lib.rs': '', 'widget/src/lib.rs': '', 'native/src/lib.rs': '',
+  };
+  const job = { command: 'browser-rust', target: 'cargo-tree', script: 'app/Cargo.toml', files };
+  const tree = await run(job);
+  assert.equal(tree.code, 0, tree.output);
+  assert.match(tree.output, /app v0\.1\.0[\s\S]*widget v0\.1\.0/);
+  assert.doesNotMatch(tree.output, /native v0\.1\.0/);
+  assert.equal(tree.lockfile.path, 'Cargo.lock');
+  assert.ok(!tree.buildOutput && !tree.ranProgram);
+  const locked = { ...job, files: { ...files, 'Cargo.lock': tree.lockfile.bytes } };
+  const reverse = await run({ ...locked, programArgs: ['-e', 'features', '-i', 'widget', '--locked'] });
+  assert.equal(reverse.code, 0, reverse.output);
+  assert.match(reverse.output, /widget feature "extra"[\s\S]*app v0\.1\.0/);
+  assert.equal(reverse.lockfile, undefined);
+  const platforms = await run({ ...locked, programArgs: ['--target=all'] });
+  assert.equal(platforms.code, 0, platforms.output);
+  assert.match(platforms.output, /native v0\.1\.0/);
+  const unknown = await run({ ...job, programArgs: ['-i', 'absent'] });
+  assert.equal(unknown.code, 101, unknown.output);
+  assert.match(unknown.output, /absent/);
+  const help = await run({ ...job, programArgs: ['--help'] });
+  assert.equal(help.code, 0, help.output);
+  assert.match(help.output, /cargo tree/i);
+  assert.ok(!help.fetched.has('rustc.wasm.gz'));
+});
+
 test('Cargo check selects workspace packages and features and reports type errors without running', async () => {
   const job = { command: 'browser-rust', target: 'cargo-check', script: 'Cargo.toml', files: {
     'Cargo.toml': '[workspace]\nmembers=["core", "broken"]\nresolver="2"\n',

@@ -243,7 +243,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-check-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-tree-1');
   const manifest = findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -274,6 +274,10 @@ async function rustBuild(job, settings, output) {
       lockfile: lockfile && { ...lockfile, original: original(lockfile.path) },
     });
     return { code };
+  }
+  if (job.target === 'cargo-tree') {
+    if (!manifest) throw new Error('No Cargo.toml in this file’s project.');
+    return buildCargo({ treeArgs: job.programArgs ?? [] });
   }
   if (job.target === 'clippy') {
     print(output, `Checking ${manifest ?? source} with Clippy`);

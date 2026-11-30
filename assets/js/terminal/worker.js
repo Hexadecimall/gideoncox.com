@@ -1,4 +1,4 @@
-import { Interrupted, Shell } from './shell.js?v=cargo-check-1';
+import { Interrupted, Shell } from './shell.js?v=cargo-tree-1';
 import { projectChannel } from './project-ipc.js?v=1';
 import { pack } from './wasm.js?v=project-fs-1';
 
