@@ -13,6 +13,22 @@ test('Rust accepts explicit rust-project.json and supplies a local sysroot', () 
   assert.deepEqual(browserRustProject(files, root), { sysroot_src: SYSROOT, crates });
 });
 
+test('Rust links declared and discovered Cargo examples to their package library', () => {
+  const files = fileMap({
+    'src/lib.rs': '', 'examples/single.rs': '', 'examples/multi/main.rs': '',
+    'examples/multi/helper.rs': '', 'examples/custom.rs': '', 'samples/start.rs': '',
+  });
+  for (const [options, discover] of [['edition="2021"', true], ['edition="2021"\nautoexamples=false', false], ['edition="2015"', false]]) {
+    files.set(root + '/Cargo.toml', bytes.encode('[package]\nname="widget"\n' + options
+      + '\n[[example]]\nname="custom"\npath="samples/start.rs"'));
+    const { crates: [lib, ...examples] } = browserRustProject(files, root);
+    assert.equal(lib.display_name, 'widget');
+    const paths = ['samples/start.rs', ...(discover ? ['examples/single.rs', 'examples/multi/main.rs'] : [])];
+    assert.deepEqual(examples.map(crate => crate.root_module), paths.map(path => root + '/' + path));
+    for (const example of examples) assert.deepEqual(example.deps, [{ crate: 0, name: 'widget' }]);
+  }
+});
+
 test('Rust links workspace libraries, binaries and local path dependencies', () => {
   const files = fileMap({
     'Cargo.toml': `[workspace]

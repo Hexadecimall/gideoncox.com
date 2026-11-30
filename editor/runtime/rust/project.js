@@ -48,7 +48,7 @@ function defaultFeatures(features) {
   return [...active].map(name => `feature="${name}"`);
 }
 
-function packageTargets(files, base, root, manifest) {
+function packageTargets(files, base, root, manifest, edition) {
   const targets = [];
   const add = (kind, path, name) => {
     if (path && files.has(path) && !targets.some(target => target.path === path)) {
@@ -58,22 +58,28 @@ function packageTargets(files, base, root, manifest) {
   const pkg = manifest.package;
   const library = manifest.lib;
   add('lib', resolvePath(base, library?.path ?? 'src/lib.rs', root), library?.name ?? pkg.name);
-  for (const bin of Array.isArray(manifest.bin) ? manifest.bin : []) {
-    const name = typeof bin?.name === 'string' ? bin.name : pkg.name;
-    if (typeof bin?.path === 'string') add('bin', resolvePath(base, bin.path, root), name);
-    else {
-      add('bin', resolvePath(base, `src/bin/${name}.rs`, root), name);
-      add('bin', resolvePath(base, `src/bin/${name}/main.rs`, root), name);
-      if (name === pkg.name) add('bin', resolvePath(base, 'src/main.rs', root), name);
+  for (const [kind, folder, auto] of [['bin', 'src/bin', pkg.autobins], ['example', 'examples', pkg.autoexamples]]) {
+    const declared = Array.isArray(manifest[kind]) ? manifest[kind] : [];
+    const names = new Set();
+    for (const target of declared) {
+      const name = target?.name ?? (kind === 'bin' ? pkg.name : undefined);
+      if (typeof name !== 'string') continue;
+      names.add(name);
+      if (typeof target?.path === 'string') {
+        add(kind, resolvePath(base, target.path, root), name);
+      } else {
+        add(kind, resolvePath(base, `${folder}/${name}.rs`, root), name);
+        add(kind, resolvePath(base, `${folder}/${name}/main.rs`, root), name);
+        if (kind === 'bin' && name === pkg.name) add(kind, `${base}/src/main.rs`, name);
+      }
     }
-  }
-  if (pkg.autobins !== false) {
-    add('bin', `${base}/src/main.rs`, pkg.name);
-    const prefix = `${base}/src/bin/`;
+    if (!(auto ?? (edition !== '2015' || declared.length === 0))) continue;
+    if (kind === 'bin' && !names.has(pkg.name)) add(kind, `${base}/src/main.rs`, pkg.name);
+    const prefix = `${base}/${folder}/`;
     for (const path of files.keys()) {
       if (!path.startsWith(prefix)) continue;
       const name = path.slice(prefix.length).match(/^([^/]+)(?:\.rs|\/main\.rs)$/)?.[1];
-      if (name) add('bin', path, name);
+      if (name && !names.has(name)) add(kind, path, name);
     }
   }
   if (pkg.build !== false) {
@@ -101,7 +107,7 @@ function rustProjectFromCargo(files, root, buildOutputs) {
     }
     const workspace = manifests.get(workspaceBase)?.workspace;
     const edition = packageEdition(manifest, workspace);
-    const targets = packageTargets(files, base, root, manifest);
+    const targets = packageTargets(files, base, root, manifest, edition);
     const first = crates.length;
     let lib = null;
     for (const target of targets) {

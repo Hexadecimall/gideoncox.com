@@ -74,8 +74,10 @@ its checksum. The browser caches registry responses for reuse. Workspace
 packages and local `path` dependencies also work. Rust build scripts run in the
 crate directory with writable `OUT_DIR` and receive Cargo's environment. Generated files
 and directives are available to the crate. The WASI host libraries download
-on demand for build scripts and their build dependencies. Open the entry
-file to choose among multiple binaries.
+on demand for build scripts and their build dependencies. To run a binary or an
+executable example, open its entry file and choose Build and Run WebAssembly in Run and Build.
+Running from a virtual workspace manifest uses its default members. A single
+selected package can choose its binary with `default-run`.
 When the Rust language server is running, Cargo errors and warnings also appear
 in Project Diagnostics. They clear as the affected source changes or after a
 clean build.
@@ -102,8 +104,7 @@ initialization options in `settings.json`:
 
 Git and private registries, procedural macros, and build scripts
 that launch external tools are pending. Registry resolution uses the project's
-saved `Cargo.lock` when present. Changes to the lockfile made by Cargo remain in
-the build snapshot. The editor uses
+saved `Cargo.lock` when present. The editor writes Cargo’s updated lockfile to the workspace. The editor uses
 [rustfmt](../rust/README.md) for formatting.
 
 Builds run in a browser worker with a temporary project snapshot. The active

@@ -10,7 +10,7 @@ sources. Each worktree has its own server memory, project files and diagnostics.
 Standalone Rust files, local Cargo packages, Cargo path dependencies, and
 `rust-project.json` workspaces use rust-analyzer's crate graph and native
 diagnostics. A local Cargo manifest supplies package names, editions, library
-and binary roots, and default feature flags. Cargo supplies the resolved registry
+roots, binary and example targets, and default feature flags. Cargo supplies the resolved registry
 dependencies after a successful build. Go to Definition opens source files from
 those dependencies and from the bundled standard library. Procedural macro
 expansion remains pending.

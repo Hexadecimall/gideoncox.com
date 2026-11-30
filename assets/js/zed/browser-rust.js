@@ -21,7 +21,7 @@ function loadRustRuntime(signal) {
 }
 
 export class BrowserRust extends BrowserLanguageServer {
-  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=shared-analyzer-1', { type: 'module' }),
+  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=cargo-targets-1', { type: 'module' }),
     checkOnSave, loadRuntime = loadRustRuntime) {
     super(zed, {
       command: 'rust-analyzer', makeWorker,

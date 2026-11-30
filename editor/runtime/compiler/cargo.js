@@ -186,16 +186,27 @@ async function runBuildScript(root, request) {
 function packageTarget(metadata, manifest, source) {
   const packages = metadata.packages.filter(item => metadata.workspace_members.includes(item.id));
   const member = packages.find(item => item.manifest_path === manifest);
-  const candidates = (member ? [member] : packages).flatMap(pkg => pkg.targets
-    .filter(target => target.kind.includes('bin'))
-    .map(target => ({ pkg, target })));
-  const exact = candidates.find(({ target }) => target.src_path === source);
-  const preferred = member?.default_run && candidates.find(({ target }) => target.name === member.default_run);
-  if (exact || preferred) return exact || preferred;
-  if (candidates.length === 1) return candidates[0];
-  throw new Error(candidates.length
-    ? 'Open the entry file of the Cargo binary to run.'
-    : 'This Cargo project has no binary target to run.');
+  const scope = member ? [member] : packages.filter(pkg => metadata.workspace_default_members.includes(pkg.id));
+  const binaries = [];
+  for (const pkg of scope) {
+    for (const target of pkg.targets) {
+      if (target.kind.includes('example') && target.src_path === source) {
+        if (!target.crate_types.includes('bin')) throw new Error('This Cargo example builds a library.');
+        return { pkg, target, kind: 'example' };
+      }
+      if (target.kind.includes('bin')) {
+        const binary = { pkg, target, kind: 'bin' };
+        if (target.src_path === source) return binary;
+        binaries.push(binary);
+      }
+    }
+  }
+  const preferred = scope.length === 1 && binaries.find(({ target }) => target.name === scope[0].default_run);
+  if (preferred) return preferred;
+  if (binaries.length === 1) return binaries[0];
+  throw new Error(binaries.length
+    ? 'Open the entry file of the Cargo binary or example to run.'
+    : 'Open an executable example or add a binary target to this Cargo project.');
 }
 
 function messages(bytes) {
@@ -370,7 +381,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   const selected = clippy || buildOnly ? undefined : packageTarget(project, path, `${PROJECT}/${source}`);
   const build = await cargo([
     clippy ? 'check' : 'build',
-    ...(selected ? ['--package', selected.pkg.name, '--bin', selected.target.name] : []), '--target', TARGET,
+    ...(selected ? ['--package', selected.pkg.name, '--' + selected.kind, selected.target.name] : []), '--target', TARGET,
     '--target-dir', BUILD, '--message-format=json-render-diagnostics', '-j1',
   ]);
   let executable;
@@ -378,7 +389,9 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   for (const message of cargoMessages) {
     if (message.reason === 'compiler-message' && message.message.rendered) {
       output.write(ENCODER.encode(message.message.rendered));
-    } else if (selected && message.reason === 'compiler-artifact' && message.target.src_path === selected.target.src_path) {
+    } else if (selected && message.reason === 'compiler-artifact' && message.package_id === selected.pkg.id
+      && message.target.name === selected.target.name && message.target.kind.includes(selected.kind)
+      && message.executable) {
       executable = message.executable;
     }
   }

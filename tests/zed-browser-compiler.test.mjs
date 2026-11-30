@@ -367,6 +367,32 @@ test('Cargo builds the selected Rust binary with a workspace path dependency', a
   assert.equal(file.items[0].severity, 1);
 });
 
+test('Cargo runs example targets and respects virtual workspace defaults', async () => {
+  const files = {
+    'Cargo.toml': '[workspace]\nmembers=["app","other"]\ndefault-members=["app"]\nresolver="2"',
+    'app/Cargo.toml': '[package]\nname="app"\nversion="0.1.0"\nedition="2021"\ndefault-run="demo"\n'
+      + '[[example]]\nname="demo"\npath="samples/demo.rs"\n'
+      + '[[example]]\nname="library"\npath="samples/library.rs"\ncrate-type=["rlib"]',
+    'app/src/bin/demo.rs': 'fn main() { println!("default binary"); }',
+    'app/src/main.rs': 'fn main() { panic!("wrong target"); }',
+    'app/src/lib.rs': 'pub fn answer() -> i32 { 42 }',
+    'app/samples/demo.rs': 'fn main() { println!("example {} {}", app::answer(), std::env::args().nth(1).unwrap()); std::process::exit(7); }',
+    'app/samples/library.rs': 'pub fn helper() {}',
+    'other/Cargo.toml': '[package]\nname="other"\nversion="0.1.0"\nedition="2021"',
+    'other/src/main.rs': 'fn main() { println!("explicit member"); }',
+  };
+  const example = await run({ command: 'browser-rust', script: 'app/samples/demo.rs', files, programArgs: ['two words'] });
+  assert.equal(example.code, 7, example.output);
+  assert.match(example.output, /example 42 two words/);
+  const workspace = await run({ command: 'browser-rust', script: 'Cargo.toml', files });
+  assert.equal(workspace.code, 0, workspace.output);
+  assert.match(workspace.output, /default binary/);
+  const other = await run({ command: 'browser-rust', script: 'other/src/main.rs', files });
+  assert.equal(other.code, 0, other.output);
+  assert.match(other.output, /explicit member/);
+  await assert.rejects(run({ command: 'browser-rust', script: 'app/samples/library.rs', files }), /example builds a library/);
+});
+
 test('Cargo runs build.rs with a writable OUT_DIR and applies its directives', async () => {
   const cargo = await run({ command: 'browser-rust', script: 'src/main.rs', files: {
     'Cargo.toml': '[package]\nname = "generated"\nversion = "0.1.0"\nedition = "2021"\n'
