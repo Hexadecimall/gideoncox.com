@@ -25,15 +25,14 @@ export async function runRustTool({
         reject(event.reason);
       };
       addEventListener('unhandledrejection', filesystemError);
-      compiler = new Worker(new URL('./rustc-instance.js?v=registry-1', import.meta.url), { type: 'module' });
+      compiler = new Worker(new URL('./rustc-instance.js?v=worker-lifetime-1', import.meta.url), { type: 'module' });
       compiler.onmessage = ({ data }) => {
         if (typeof data.code === 'number') resolve(data.code);
         else if (data.error) reject(new Error(data.error));
       };
       compiler.onerror = event => reject(new Error(event.message || 'rustc worker stopped.'));
       compiler.onmessageerror = () => reject(new Error('rustc worker sent an invalid message.'));
-      const memory = new WebAssembly.Memory({ initial: 512, maximum: 16384, shared: true });
-      compiler.postMessage({ type: 'start', wasiRef: farm.get_ref(), wasmModule, memory, args, env, cargo: Boolean(spawn) });
+      compiler.postMessage({ type: 'start', wasiRef: farm.get_ref(), wasmModule, args, env, cargo: Boolean(spawn) });
     });
   } finally {
     if (filesystemError) removeEventListener('unhandledrejection', filesystemError);

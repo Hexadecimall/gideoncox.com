@@ -1,6 +1,7 @@
 import { Directory, Fd, File, OpenFile, PreopenDirectory, ConsoleStdout } from './wasi/index.js';
 import { WASIFarm, wait_async_polyfill } from './wasi-threads.js';
 import { browserRustProject, SYSROOT } from './project.js?v=cargo-targets-1';
+import { allocateRustMemory } from './shared-memory.js?v=1';
 import { TOOLCHAIN } from './standard-library.js';
 import { LspFrames, applyDocumentChanges, documentReplacement, lspFrame } from '/assets/js/zed/lsp-stream.js?v=document-edits-1';
 import { createRustfmt, rustfmtConfig } from './rustfmt/format.js?v=1';
@@ -285,7 +286,7 @@ async function start({ root, files, wasmModule, stdlib }) {
   for (const [path, bytes] of standardFiles) writeFile(path, bytes, true);
   for (const [path, bytes] of projectFiles) writeFile(path, bytes);
   wait_async_polyfill();
-  const memory = new WebAssembly.Memory({ initial: 1024, maximum: 16384, shared: true });
+  const memory = allocateRustMemory(1024);
   const stderr = ConsoleStdout.lineBuffered(line => {
     if (line.includes('thread caused non-unwinding panic')) {
       postMessage({ type: 'failed', message: 'A rust-analyzer thread panicked.' });

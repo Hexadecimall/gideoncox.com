@@ -1,11 +1,35 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { browserRustProject, SYSROOT } from '../editor/runtime/rust/project.js';
+import { allocateRustMemory } from '../editor/runtime/rust/shared-memory.js';
 import { BrowserRust } from '../assets/js/zed/browser-rust.js';
 
 const root = '/home/web';
 const bytes = new TextEncoder();
 const fileMap = entries => new Map(Object.entries(entries).map(([name, text]) => [root + '/' + name, bytes.encode(text)]));
+
+test('Rust workers keep their initial memory and use the largest available reservation', t => {
+  let available = 16384;
+  const attempts = [];
+  const rejected = new RangeError('out of memory');
+  const unsupported = new TypeError('shared memory unavailable');
+  t.mock.method(WebAssembly, 'Memory', function (options) {
+    attempts.push(options.maximum);
+    if (available === null) throw unsupported;
+    if (options.maximum > available) throw rejected;
+    return options;
+  });
+  assert.deepEqual(allocateRustMemory(1024), { initial: 1024, maximum: 16384, shared: true });
+  available = 5000;
+  assert.deepEqual(allocateRustMemory(512), { initial: 512, maximum: 4096, shared: true });
+  assert.deepEqual(attempts.splice(0), [16384, 16384, 8192, 4096]);
+  available = 0;
+  assert.throws(() => allocateRustMemory(1024), error => error === rejected);
+  assert.deepEqual(attempts.splice(0), [16384, 8192, 4096, 2048, 1024]);
+  available = null;
+  assert.throws(() => allocateRustMemory(512), error => error === unsupported);
+  assert.deepEqual(attempts, [16384]);
+});
 
 test('Rust accepts explicit rust-project.json and supplies a local sysroot', () => {
   const crates = [{ root_module: 'code.rs', edition: '2021', deps: [] }];

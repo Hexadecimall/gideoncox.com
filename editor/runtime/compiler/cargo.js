@@ -3,7 +3,7 @@ import { writeFile } from '../terminal-wasi.js';
 import { loadArchive, loadModule } from './assets.js';
 import { MAX_TOOL_BYTES } from './cargo-imports.js?v=registry-1';
 import { CargoRegistry } from './cargo-registry.js?v=1';
-import { loadRustToolchain, RUST_ENV, runRustTool } from './rustc.js?v=clippy-1';
+import { loadRustToolchain, RUST_ENV, runRustTool } from './rustc.js?v=worker-lifetime-1';
 
 import { CargoAnalysis } from './cargo-analysis.js?v=1';
 

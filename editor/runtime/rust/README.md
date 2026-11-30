@@ -6,6 +6,8 @@ standard libraries for `wasm32-wasip1`, and target metadata from Rust 1.98.1.
 The first server start caches both compressed assets by version. Concurrent
 worktrees share the compiled rust-analyzer module and read-only standard-library
 sources. Each worktree has its own server memory, project files and diagnostics.
+If the browser cannot reserve the full address space, Cargo, rustc and
+rust-analyzer retry with a smaller maximum while keeping their initial memory.
 
 Standalone Rust files, local Cargo packages, Cargo path dependencies, and
 `rust-project.json` workspaces use rust-analyzer's crate graph and native
