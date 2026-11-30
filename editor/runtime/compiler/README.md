@@ -82,7 +82,10 @@ When the Rust language server is running, Cargo errors and warnings also appear
 in Project Diagnostics. They clear as the affected source changes or after a
 clean build.
 Run **Run and Build → Cargo Test** from a Rust file or manifest to run its
-package tests. From the terminal, `cargo test` uses the current package or the
+package tests. Click the run icon beside a Rust `#[test]` to run Cargo with that
+test name as its filter. Output appears in Zed's task terminal.
+
+From the terminal, `cargo test` uses the current package or the
 workspace's default members. Use `cargo test --workspace` for all members or
 `cargo test -p widget --test api -- --nocapture` for one integration target.
 Cargo runs library and binary unit tests and integration tests in each package’s

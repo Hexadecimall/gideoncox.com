@@ -389,3 +389,34 @@ test('a Cargo dependency edit keeps a concurrently edited manifest', async () =>
   await assert.rejects(saveCargoManifest(zed, root, edit), /changed during/);
   assert.equal(decode(current), '# concurrent edit\n');
 });
+
+test('Cargo gutter tasks forward Zed’s test filter and read only a source inside the worktree', async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
+  Object.defineProperty(globalThis, 'crossOriginIsolated', { configurable: true, value: true });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'crossOriginIsolated', previous);
+    else delete globalThis.crossOriginIsolated;
+  });
+  const cwd = '/home/web/work space';
+  const script = cwd + '/src/lib.rs';
+  const source = '#[test] fn parses() {}';
+  const reads = [];
+  const zed = {
+    async read_browser_file(path) { reads.push(path); return encode(source); },
+    async list_browser_paths() { return JSON.stringify([{ path: script }]); },
+  };
+  const worker = new EventTarget();
+  worker.terminate = () => {};
+  const posted = new Promise(resolve => { worker.postMessage = resolve; });
+  const bridge = new BrowserRunBridge(zed, () => worker);
+  const command = 'browser-rust';
+  const args = ['-p', 'library', '--', '--nocapture', '--include-ignored', 'parses'];
+  await assert.rejects(bridge.open({ command, cwd, args: ['/outside.rs', 'cargo-test', '--', ...args] }), /outside/);
+  assert.deepEqual(reads, []);
+  const id = await bridge.open({ command, cwd, args: [script, 'cargo-test', '--', ...args] });
+  t.after(() => bridge.close(id));
+  const job = await posted;
+  assert.deepEqual(reads, [script]);
+  assert.deepEqual(job.programArgs, args);
+  assert.deepEqual(job.files, [[script, encode(source)]]);
+});

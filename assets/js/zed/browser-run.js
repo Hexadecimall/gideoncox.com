@@ -213,18 +213,23 @@ export class BrowserRunBridge {
 
   async open({ cwd, command, args, env }) {
     const program = PROGRAMS.get(command);
-    const source = env?.ZED_BROWSER_SOURCE;
+    const bufferText = env?.ZED_BROWSER_SOURCE;
     const script = args?.[0];
     const target = args?.[1] ?? (command === 'browser-python' ? 'python' : undefined);
     if (!program?.targets.includes(target)) throw new Error('Unsupported browser build target.');
-    const runsProgram = target === 'wasi' || target === 'python';
+    const acceptsArgs = target === 'wasi' || target === 'python' || target === 'cargo-test';
     let programArgs;
     if (args?.length > 2) {
-      if (!runsProgram || args[2] !== '--') throw new Error('Invalid browser task arguments.');
+      if (!acceptsArgs || args[2] !== '--') throw new Error('Invalid browser task arguments.');
       programArgs = args.slice(3);
     }
+    let source;
+    if (typeof bufferText === 'string') source = encoder.encode(bufferText);
+    else if (target === 'cargo-test' && isLanguageProject(cwd) && projectPath(script, cwd)) {
+      source = await readProjectFile(this.zed, script);
+    }
     return this.start({
-      root: cwd, cwd, script, source: typeof source === 'string' ? encoder.encode(source) : undefined,
+      root: cwd, cwd, script, source,
       command, target, programArgs,
     });
   }
