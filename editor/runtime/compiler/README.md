@@ -40,6 +40,14 @@ target. List each library before its dependencies. Use `"linkCxx": true` when
 a C entry point needs the C++ standard library through a linked dependency.
 Explicit dependencies count toward the 16 MB project snapshot budget.
 
+After a successful C or C++ build, Zed can reuse compiled objects across runs
+and reloads. Editing a header recompiles the sources that read it. Changing
+compiler flags, the toolchain, the target, or the set of project files also
+invalidates affected objects. Sources that emit warnings or read the clock
+compile on every run. Each build still links the program and runs it with the
+current arguments. The browser keeps up to 32 MiB of objects and compiles from
+source when storage is unavailable.
+
 `args` supplies command-line arguments to the WASI program, one string per
 argument. C, C++, Zig, and Rust support this field. A file with only `args` keeps the
 default build inputs. Program output and its numeric exit code appear in the

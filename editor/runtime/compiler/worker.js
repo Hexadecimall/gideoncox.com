@@ -1,6 +1,8 @@
 import { ConsoleStdout, Directory, File, OpenFile, PreopenDirectory, wasi as errno } from '../rust/wasi/index.js';
 import WASI from '../rust/wasi/wasi.js?v=utf8-argv-1';
 import { TerminalOutput, TerminalStdin, mountArchive, writeFile } from '../terminal-wasi.js?v=archive-mount-1';
+import { ClangObjectCache } from './clang-cache.js';
+import { compilerManifest } from './manifest.js';
 import { ObjectOutput } from './object-output.js';
 import { loadArchive, loadModule } from './assets.js';
 import {
@@ -56,11 +58,12 @@ function print(output, message) {
   output.write(encoder.encode(message + '\n'));
 }
 
-async function runTool(module, args, mounts, output, stdin, stdout, env = []) {
+async function runTool(module, args, mounts, output, stdin, stdout, env = [], objectCache) {
   const tty = new ConsoleStdout(bytes => output.write(bytes));
   tty.fd_pwrite = () => ({ ret: errno.ERRNO_SPIPE, nwritten: 0 });
   const input = stdin ? new TerminalStdin(stdin, output) : new OpenFile(new File([]));
   const wasi = new WASI(args, env, [input, stdout ?? tty, tty, ...mounts], { debug: false });
+  objectCache?.observeSystemCalls(wasi.wasiImport);
   const instance = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi.wasiImport });
   return wasi.start(instance);
 }
@@ -158,35 +161,53 @@ async function clangBuild(job, settings, output) {
     sources.push(startup);
   }
 
+  const versions = await compilerManifest();
+  const cache = await ClangObjectCache.open(job.files, [
+    versions['clang.wasm.gz'], versions[CLANG_SYSROOTS.get(job.target)], cxx && versions['linux-x86_64-cxx.tar.gz'],
+  ], job.target);
+  cache?.observe(root.dir);
   const objects = [];
-  for (const source of sources) {
-    const cpp = !source.endsWith('.c');
-    const object = `${CC_OUTPUT}/${objects.length}.o`;
-    const target = isNative ? 'x86_64-unknown-linux-musl' : 'wasm32-unknown-wasip1';
-    const flags = ['-cc1', '-triple', target, '-emit-obj', '-std=' + (cpp ? cppStandard : cStandard),
-      '-x', cpp ? 'c++' : 'c'];
-    if (freestanding) {
-      flags.push('-fno-builtin', '-ffunction-sections', '-fdata-sections');
-    } else if (linuxStatic) {
-      const systemHeaders = cpp ? LINUX_CXX_HEADERS : LINUX_HEADERS;
-      flags.push('-mrelocation-model', 'static', '-fgnuc-version=4.2.1', '-ffunction-sections', '-fdata-sections');
-      if (cpp) flags.push('-fcxx-exceptions', '-fexceptions', '-include', '/linux/libcxx/zig_config.h');
-      for (const header of systemHeaders) flags.push('-internal-isystem', header);
-    } else {
-      if (cpp) flags.push('-internal-isystem', '/wasi/include/c++/v1');
-      flags.push('-internal-isystem', '/clang/include', '-internal-isystem', '/wasi/include');
+  try {
+    for (const source of sources) {
+      const cpp = !source.endsWith('.c');
+      const object = `${CC_OUTPUT}/${objects.length}.o`;
+      const target = isNative ? 'x86_64-unknown-linux-musl' : 'wasm32-unknown-wasip1';
+      const flags = ['-cc1', '-triple', target, '-emit-obj', '-std=' + (cpp ? cppStandard : cStandard),
+        '-x', cpp ? 'c++' : 'c'];
+      if (freestanding) {
+        flags.push('-fno-builtin', '-ffunction-sections', '-fdata-sections');
+      } else if (linuxStatic) {
+        const systemHeaders = cpp ? LINUX_CXX_HEADERS : LINUX_HEADERS;
+        flags.push('-mrelocation-model', 'static', '-fgnuc-version=4.2.1', '-ffunction-sections', '-fdata-sections');
+        if (cpp) flags.push('-fcxx-exceptions', '-fexceptions', '-include', '/linux/libcxx/zig_config.h');
+        for (const header of systemHeaders) flags.push('-internal-isystem', header);
+      } else {
+        if (cpp) flags.push('-internal-isystem', '/wasi/include/c++/v1');
+        flags.push('-internal-isystem', '/clang/include', '-internal-isystem', '/wasi/include');
+      }
+      for (const include of includes) flags.push('-I', include);
+      for (const define of defines) flags.push('-D', define);
+      const name = source.startsWith(CC_OUTPUT) ? 'Linux startup' : relative(job.cwd, source);
+      cache?.begin(source, flags);
+      let bytes = await cache?.lookup();
+      if (bytes) {
+        print(output, `Reusing ${name}`);
+      } else {
+        print(output, `Compiling ${name}`);
+        const before = output.total;
+        const objectOutput = new ObjectOutput();
+        const status = await runTool(clang, ['clang', ...flags, source, '-o', '-'], [root], output,
+          undefined, objectOutput, [], cache);
+        if (status) return { code: status };
+        bytes = objectOutput.file.data;
+        // Recompile sources with diagnostics so warnings are visible on every build.
+        if (output.total === before) await cache?.save(bytes);
+      }
+      writeFile(root.dir, object, bytes);
+      objects.push(object);
     }
-    for (const include of includes) flags.push('-I', include);
-    for (const define of defines) flags.push('-D', define);
-    print(output, `Compiling ${source.startsWith(CC_OUTPUT) ? 'Linux startup' : relative(job.cwd, source)}`);
-    // LLVM's WebAssembly object writer patches offsets in its output stream.
-    // Route it directly to a seekable file instead of Clang's temporary output path.
-    const objectOutput = new ObjectOutput();
-    const status = await runTool(clang, ['clang', ...flags, source, '-o', '-'], [root], output,
-      undefined, objectOutput);
-    if (status) return { code: status };
-    writeFile(root.dir, object, objectOutput.file.data);
-    objects.push(object);
+  } finally {
+    cache?.close();
   }
 
   const binary = `${CC_OUTPUT}/${isNative ? 'program.elf' : 'program.wasm'}`;

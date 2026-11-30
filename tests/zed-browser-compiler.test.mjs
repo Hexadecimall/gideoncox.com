@@ -8,6 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { browserRustProject } from '../editor/runtime/rust/project.js';
+import { ClangObjectCache } from '../editor/runtime/compiler/clang-cache.js';
 import { ObjectOutput } from '../editor/runtime/compiler/object-output.js';
 import { mountArchive, writeFile as writeWasiFile } from '../editor/runtime/terminal-wasi.js';
 import { Directory, wasi } from '../editor/runtime/rust/wasi/index.js';
@@ -58,6 +59,30 @@ test('SDK mounts borrow exact archive slices and keep read handles immutable', (
   writeWasiFile(root, '/source', header);
   root.contents.get('source').data.fill(0);
   assert.deepEqual(archive, Uint8Array.of(90, 11, 12, 13, 91));
+});
+
+test('Clang tracks nested include reads and bypasses objects that depend on realtime', () => {
+  const files = ['/app/main.c', '/app/include/value.h', '/app/unused.h']
+    .map(path => [path, encoder.encode(path)]);
+  const cache = new ClangObjectCache(undefined, files, 'test');
+  const root = new Directory(new Map());
+  for (const [path, bytes] of files) writeWasiFile(root, path, bytes);
+  cache.observe(root);
+  cache.begin('/app/main.c', []);
+  const rootFd = root.path_open().fd_obj;
+  const include = rootFd.path_open(0, 'app/include', 0, 0n, 0n, 0).fd_obj;
+  assert.equal(include.path_filestat_get(0, 'value.h').ret, wasi.ERRNO_SUCCESS);
+  assert.deepEqual([...cache.reads], ['/app/main.c', '/app/include/value.h']);
+
+  const imports = { clock_time_get: id => id, random_get: () => 0 };
+  cache.observeSystemCalls(imports);
+  assert.equal(imports.clock_time_get(1), 1);
+  assert.equal(cache.volatile, false);
+  assert.equal(imports.clock_time_get(0), 0);
+  assert.equal(cache.volatile, true);
+  cache.begin('/app/main.c', []);
+  imports.random_get();
+  assert.equal(cache.volatile, true);
 });
 
 async function run({ command = 'browser-cc', target = 'wasi', script, files, programArgs, cargoDirectory, registry, prepare = false }) {
