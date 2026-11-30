@@ -1,5 +1,5 @@
 import { isBrowserProject } from './paths.js?v=local-folders-1';
-import { LocalFolders } from './local-folders.js?v=git-remotes-1';
+import { isDevicePath, LocalFolders } from './local-folders.js?v=device-history-1';
 
 function encode(bytes) {
   let text = '';
@@ -203,10 +203,18 @@ export function installNativeHost(transport, ...browserServices) {
         }
         return { paths };
       }
-      const source = folders.rootFor(args.path ?? args.source);
-      const target = folders.rootFor(args.target);
-      if (source || target) {
-        if (operation === 'copy' && (!source || !target)) throw new Error('Copy within browser-selected folders only.');
+      const source = args.path ?? args.source;
+      if (isDevicePath(source) || isDevicePath(args.target)) {
+        if (!isDevicePath(source) || (args.target && !isDevicePath(args.target))) {
+          throw new Error('Copy within browser-selected folders only.');
+        }
+        if (!await folders.restorePath(source, operation !== 'metadata')) {
+          if (operation === 'metadata') return null;
+          throw new Error('Choose this device folder again to grant access.');
+        }
+        if (args.target && !await folders.restorePath(args.target, true)) {
+          throw new Error('Choose the destination folder again to grant access.');
+        }
         return folders.fs(operation, args);
       }
       return host.fs(operation, args);
@@ -214,7 +222,7 @@ export function installNativeHost(transport, ...browserServices) {
     processOpen: options => {
       const service = browserServices.find(service => service.accepts(options));
       if (service) return service.processOpen(options);
-      if (isBrowserProject(options.cwd) || folders.rootFor(options.cwd)) {
+      if (isBrowserProject(options.cwd) || isDevicePath(options.cwd)) {
         throw new Error('This command is not available in browser projects.');
       }
       return host.processOpen(options);

@@ -1,3 +1,4 @@
+import { LocalFolders } from '../assets/js/zed/local-folders.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FolderWatch } from '../assets/js/zed/folder-watch.js';
@@ -29,6 +30,70 @@ function fixture() {
   };
   return { originals, root };
 }
+
+test('reselecting a device folder keeps its workspace identity across intervening folders and reloads', async t => {
+  const records = new Map();
+  let last;
+  const history = {
+    async rememberedFolder(root = last) { return records.get(root); },
+    async rememberedFolders() { return [...records.values()]; },
+    async rememberFolder(root, handle) { records.set(root, { root, handle }); last = root; },
+  };
+  function directory() {
+    const { root } = fixture();
+    root.name = 'same-name';
+    root.queryPermission = async () => 'granted';
+    return root;
+  }
+  const first = directory();
+  const second = directory();
+  let selection = first;
+  const previous = globalThis.showDirectoryPicker;
+  globalThis.showDirectoryPicker = async () => selection;
+  t.after(() => {
+    if (previous) globalThis.showDirectoryPicker = previous;
+    else delete globalThis.showDirectoryPicker;
+  });
+
+  let folders = new LocalFolders(history);
+  const a = await folders.pick();
+  selection = second;
+  const b = await folders.pick();
+  assert.notEqual(a, b);
+  folders.stopWatching();
+
+  folders = new LocalFolders(history);
+  assert.equal(await folders.restore(), b);
+  first.queryPermission = async () => 'prompt';
+  assert.equal(await folders.restorePath(a, false), undefined);
+  assert.equal(folders.rootFor(a), undefined);
+  first.queryPermission = async () => 'granted';
+  assert.equal(await folders.restorePath(a, false), a);
+  assert.equal(folders.watches.has(a), false);
+  assert.equal(await folders.restorePath(a + '/file', true), a);
+  assert.equal(folders.watches.has(a), true);
+  selection = first;
+  assert.equal(await folders.pick(), a);
+  assert.equal(records.size, 2);
+  folders.stopWatching();
+});
+
+test('a missing device handle stays inside the folder provider', async t => {
+  globalThis.window = { addEventListener() {} };
+  t.after(() => {
+    delete globalThis.window;
+    delete globalThis.zedHost;
+    delete globalThis.zedLocalFolders;
+  });
+  const host = installNativeHost({});
+  host.fs = () => assert.fail('Device path reached the host connector');
+  host.processOpen = () => assert.fail('Device process reached the host connector');
+  const path = '/browser-folders/' + crypto.randomUUID() + '/missing';
+  assert.equal(await zedHost.fs('metadata', { path }), null);
+  await assert.rejects(zedHost.fs('read', { path }), /grant access/);
+  await assert.rejects(zedHost.fs('copy', { source: '/outside', target: path }), /browser-selected folders/);
+  assert.throws(() => zedHost.processOpen({ cwd: path, command: 'unavailable' }), /browser projects/);
+});
 
 test('folder polling feeds the native watch route for edits, moves, and removals', async t => {
   globalThis.window = { addEventListener() {} };

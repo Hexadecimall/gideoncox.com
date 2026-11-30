@@ -23,10 +23,24 @@ async function withStore(mode, operation) {
   }
 }
 
-export function rememberedFolder() {
-  return withStore('readonly', store => store.get(LAST));
+export function rememberedFolder(root = LAST) {
+  return withStore('readonly', store => store.get(root));
+}
+
+export function rememberedFolders() {
+  return withStore('readonly', store => store.getAll());
 }
 
 export function rememberFolder(root, handle) {
-  return withStore('readwrite', store => store.put({ root, handle }, LAST));
+  return withStore('readwrite', store => {
+    const last = store.get(LAST);
+    last.onsuccess = () => {
+      // Older releases kept the only copy of the previous handle under "last".
+      if (last.result?.root && last.result.root !== root) store.put(last.result, last.result.root);
+      const record = { root, handle };
+      store.put(record, root);
+      store.put(record, LAST);
+    };
+    return last;
+  });
 }

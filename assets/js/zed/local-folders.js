@@ -1,4 +1,4 @@
-import { rememberedFolder, rememberFolder } from './folder-history.js?v=1';
+import * as folderHistory from './folder-history.js?v=device-history-1';
 import { FolderWatch, directoryRevision, fileRevision } from './folder-watch.js?v=1';
 
 const PREFIX = '/browser-folders';
@@ -11,7 +11,27 @@ const WORKTREE_GIT_FILES = new Set(['.gitignore', '.gitattributes', '.gitmodules
 const ACCESS = { mode: 'readwrite' };
 
 function safePart(part) {
-  return part && part !== '.' && part !== '..' && !/[\\/\x00]/.test(part);
+  return typeof part === 'string' && part.length > 0 && part !== '.' && part !== '..' && !/[\\/\x00]/.test(part);
+}
+
+export function isDevicePath(path) {
+  return typeof path === 'string' && (path === PREFIX || path.startsWith(PREFIX + '/'));
+}
+
+function mountRoot(path) {
+  if (!isDevicePath(path)) return;
+  const [, , id, name] = path.split('/');
+  if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) && safePart(name)) return `${PREFIX}/${id}/${name}`;
+}
+
+function validRecord(record) {
+  return record?.handle?.kind === 'directory' && safePart(record.handle.name)
+    && mountRoot(record.root) === record.root && record.root?.endsWith('/' + record.handle.name);
+}
+
+async function hasFolderAccess(handle) {
+  try { return await handle.queryPermission(ACCESS) === 'granted'; }
+  catch { return false; }
 }
 
 async function entryAt(directory, name) {
@@ -44,28 +64,45 @@ export class LocalFolders {
   inodes = new Map();
   watches = new Map();
 
+  constructor(history = folderHistory) {
+    this.history = history;
+  }
+
   available() { return typeof globalThis.showDirectoryPicker === 'function'; }
   async pick() {
     const folder = await globalThis.showDirectoryPicker({ ...ACCESS, id: 'zed-project-folder' });
-    const previous = await this.lastSelected();
-    const same = previous && await folder.isSameEntry(previous.handle).catch(() => false);
-    const root = await this.mount(folder, same ? previous.root : undefined);
-    await rememberFolder(root, folder).catch(() => {});
-    return root;
+    const select = async () => {
+      const history = await this.history.rememberedFolders().catch(() => undefined) ?? [];
+      let root;
+      for (const record of history) {
+        if (validRecord(record) && record.handle.name === folder.name
+            && await folder.isSameEntry(record.handle).catch(() => false)) {
+          root = record.root;
+          break;
+        }
+      }
+      root = await this.mount(folder, root);
+      await this.history.rememberFolder(root, folder).catch(() => {});
+      return root;
+    };
+    // Two tabs choosing a new directory must agree on its workspace identity.
+    try {
+      if (globalThis.navigator?.locks) return await navigator.locks.request('zed-device-folder-selection', select);
+    } catch (error) {
+      if (error.name !== 'SecurityError') throw error;
+    }
+    return select();
   }
 
   async lastSelected() {
-    if (!this.available()) return undefined;
-    const record = await rememberedFolder().catch(() => undefined);
-    const name = record?.handle?.name;
-    const [, mounts, id, last] = typeof record?.root === 'string' ? record.root.split('/') : [];
-    if (record?.handle?.kind === 'directory' && safePart(name) && mounts === PREFIX.slice(1)
-        && /^[0-9a-f-]{36}$/i.test(id) && last === name && record.root === `${PREFIX}/${id}/${name}`) return record;
+    if (!this.available()) return;
+    const record = await this.history.rememberedFolder().catch(() => undefined);
+    if (validRecord(record)) return record;
   }
 
   async restore() {
     const record = await this.lastSelected();
-    if (record && await record.handle.queryPermission(ACCESS).catch(() => 'denied') === 'granted') {
+    if (record && await hasFolderAccess(record.handle)) {
       return this.mount(record.handle, record.root);
     }
   }
@@ -78,20 +115,45 @@ export class LocalFolders {
 
   async mount(folder, root) {
     if (folder.kind !== 'directory' || !safePart(folder.name)) throw new Error('Choose a folder.');
-    for (const [path, handle] of this.mounts) {
-      if (await folder.isSameEntry(handle)) return path;
+    if (!root || !this.mounts.has(root)) {
+      for (const [path, handle] of this.mounts) {
+        if (await folder.isSameEntry(handle).catch(() => false)) {
+          root = path;
+          break;
+        }
+      }
     }
     const path = root ?? `${PREFIX}/${crypto.randomUUID()}/${folder.name}`;
     this.mounts.set(path, folder);
-    const watch = new FolderWatch(path, candidate => this.readRevision(candidate), changed => this.changed.add(changed));
-    this.watches.set(path, watch);
-    void watch.start(folder);
+    this.watch(path);
     return path;
   }
 
+  watch(root) {
+    if (this.watches.has(root)) return;
+    const watch = new FolderWatch(root, candidate => this.readRevision(candidate), changed => this.changed.add(changed));
+    this.watches.set(root, watch);
+    void watch.start(this.mounts.get(root));
+  }
+
+  // Open Recent checks metadata for old projects before the user selects one.
+  // Leave those directories unwatched until Zed starts reading their contents.
+  async restorePath(path, watch) {
+    const root = mountRoot(path);
+    if (!root) return;
+    if (!this.mounts.has(root)) {
+      const record = await this.history.rememberedFolder(root).catch(() => undefined);
+      if (!validRecord(record) || record.root !== root
+          || !await hasFolderAccess(record.handle)) return;
+      this.mounts.set(root, record.handle);
+    }
+    if (watch) this.watch(root);
+    return root;
+  }
+
   rootFor(path) {
-    if (typeof path !== 'string') return undefined;
-    return [...this.mounts.keys()].find(root => path === root || path.startsWith(root + '/'));
+    const root = mountRoot(path);
+    if (this.mounts.has(root)) return root;
   }
 
   parsed(path) {
