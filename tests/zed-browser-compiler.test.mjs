@@ -8,6 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { browserRustProject } from '../editor/runtime/rust/project.js';
+import { ObjectOutput } from '../editor/runtime/compiler/object-output.js';
 import { mountArchive, writeFile as writeWasiFile } from '../editor/runtime/terminal-wasi.js';
 import { Directory, wasi } from '../editor/runtime/rust/wasi/index.js';
 import { WorkerHost } from './fixtures/zed-worker-host.mjs';
@@ -16,6 +17,29 @@ const worker = new URL('../editor/runtime/compiler/worker.js', import.meta.url);
 const encoder = new TextEncoder();
 const cwd = '/home/web/compiler-test';
 let job = 0;
+
+test('Clang can append and patch a seekable object without copying its prefix on each write', () => {
+  const output = new ObjectOutput();
+  let copied = 0;
+  const record = Uint8Array.of(1, 2, 3);
+  for (let i = 0; i < 10000; ++i) {
+    const before = output.file.data;
+    assert.equal(output.fd_write(record).nwritten, 3);
+    if (before.buffer !== output.file.data.buffer) copied += before.length;
+  }
+  assert.ok(copied < 2 * output.file.data.length);
+  assert.equal(output.fd_pwrite(Uint8Array.of(9), 1n).nwritten, 1);
+  assert.equal(output.fd_tell().offset, 30000n);
+  assert.equal(output.fd_seek(8n, wasi.WHENCE_END).offset, 30008n);
+  output.fd_write(Uint8Array.of(7));
+  assert.equal(output.file.size, 30009n);
+  assert.deepEqual([...output.file.data.subarray(0, 6)], [1, 9, 3, 1, 2, 3]);
+  assert.deepEqual([...output.file.data.subarray(30000)], [0, 0, 0, 0, 0, 0, 0, 0, 7]);
+  assert.equal(output.fd_pwrite(record, -1n).ret, wasi.ERRNO_INVAL);
+  assert.equal(output.fd_pwrite(record, 2n ** 60n).ret, wasi.ERRNO_FBIG);
+  output.fd_pwrite(new Uint8Array(), 40000n);
+  assert.equal(output.file.size, 30009n);
+});
 
 test('SDK mounts borrow exact archive slices and keep read handles immutable', () => {
   const root = new Directory(new Map());

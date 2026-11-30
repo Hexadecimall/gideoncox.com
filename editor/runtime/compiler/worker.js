@@ -1,6 +1,7 @@
 import { ConsoleStdout, Directory, File, OpenFile, PreopenDirectory, wasi as errno } from '../rust/wasi/index.js';
 import WASI from '../rust/wasi/wasi.js?v=utf8-argv-1';
 import { TerminalOutput, TerminalStdin, mountArchive, writeFile } from '../terminal-wasi.js?v=archive-mount-1';
+import { ObjectOutput } from './object-output.js';
 import { loadArchive, loadModule } from './assets.js';
 import {
   BUILD_CONFIG, CLANG_TARGETS, parseBuildConfig, isProjectRelativePath, clangLibraryPaths, clangCompileOptions,
@@ -180,11 +181,11 @@ async function clangBuild(job, settings, output) {
     print(output, `Compiling ${source.startsWith(CC_OUTPUT) ? 'Linux startup' : relative(job.cwd, source)}`);
     // LLVM's WebAssembly object writer patches offsets in its output stream.
     // Route it directly to a seekable file instead of Clang's temporary output path.
-    const objectFile = new File([]);
+    const objectOutput = new ObjectOutput();
     const status = await runTool(clang, ['clang', ...flags, source, '-o', '-'], [root], output,
-      undefined, new OpenFile(objectFile));
+      undefined, objectOutput);
     if (status) return { code: status };
-    writeFile(root.dir, object, objectFile.data);
+    writeFile(root.dir, object, objectOutput.file.data);
     objects.push(object);
   }
 
