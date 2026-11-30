@@ -2,7 +2,7 @@ import { prepareEditorIsolation } from './zed/isolation.js?v=2';
 import { editorWasmResponse } from './zed/wasm-cache.js?v=4';
 
 const loading = document.querySelector('#loading');
-const build = 'd1bc7afd8bf9';
+const build = 'c8c3a1dec3ee';
 const gzip = true;
 const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
