@@ -13,7 +13,7 @@ const encoder = new TextEncoder();
 const cwd = '/home/web/compiler-test';
 let job = 0;
 
-async function run({ command = 'browser-cc', target = 'wasi', script, files, programArgs, registry, prepare = false }) {
+async function run({ command = 'browser-cc', target = 'wasi', script, files, programArgs, cargoDirectory, registry, prepare = false }) {
   const handler = new EventTarget();
   handler.close = () => {};
   globalThis.self = handler;
@@ -39,6 +39,7 @@ async function run({ command = 'browser-cc', target = 'wasi', script, files, pro
   let buildOutput;
   let cargoDiagnostics;
   let lockfile;
+  let manifestEdit;
   const result = new Promise((resolve, reject) => {
     globalThis.postMessage = message => {
       if (message.chunk) output += stdout.decode(message.chunk, { stream: true });
@@ -46,20 +47,21 @@ async function run({ command = 'browser-cc', target = 'wasi', script, files, pro
         artifact = message.artifact;
         artifactOutput = output;
       }
+      if (message.cargoManifest) manifestEdit = message;
       if (message.cargoLockfile) lockfile = message.cargoLockfile;
       if (message.buildOutput) buildOutput = message.buildOutput;
       if (message.cargoDiagnostics) cargoDiagnostics = message.cargoDiagnostics;
       if (message.error) reject(new Error(message.error + '\n' + output));
       if (message.code !== undefined) {
         resolve({ code: message.code, ranProgram: message.ranProgram, output: output + stdout.decode(),
-          artifact, artifactOutput, fetched, buildOutput, cargoDiagnostics, lockfile });
+          artifact, artifactOutput, fetched, buildOutput, cargoDiagnostics, lockfile, manifestEdit });
       }
     };
   });
   await import(`${worker.href}?run=${++job}`);
   if (prepare) handler.dispatchEvent(new MessageEvent('message', { data: { type: 'prepare-clang', target } }));
   handler.dispatchEvent(new MessageEvent('message', { data: {
-    cwd, command, target, script: `${cwd}/${script}`, programArgs,
+    cwd, command, target, script: `${cwd}/${script}`, programArgs, cargoDirectory,
     files: Object.entries(files).map(([name, contents]) => [
       `${cwd}/${name}`, typeof contents === 'string' ? encoder.encode(contents) : contents,
     ]),
@@ -577,4 +579,32 @@ test('cargo test selects workspace members and runs their unit and integration s
   assert.equal(custom.code, 0, custom.output);
   assert.match(custom.output, /custom harness passed/);
   assert.doesNotMatch(custom.output, /test unit_ok/);
+});
+
+test('Cargo adds and removes a renamed local dev dependency from a package subdirectory', async () => {
+  const files = {
+    'Cargo.toml': '[workspace]\nmembers=["app", "local crates/widget"]\nresolver="2"\n',
+    'app/Cargo.toml': '[package]\nname="app"\nversion="0.1.0"\nedition="2021"\n',
+    'app/src/lib.rs': '#[test]\nfn feature_enabled() { assert_eq!(tool::answer(), 42); }',
+    'local crates/widget/Cargo.toml': '[package]\nname="widget"\nversion="0.1.0"\nedition="2021"\n[features]\nanswer=[]\n',
+    'local crates/widget/src/lib.rs': '#[cfg(feature="answer")] pub fn answer() -> usize { 42 }',
+  };
+  const job = { command: 'browser-rust', script: 'app/Cargo.toml', files, cargoDirectory: cwd + '/app/src' };
+  const add = await run({ ...job, target: 'cargo-add', programArgs: [
+    '--dev', '--path', '../../local crates/widget', '--rename', 'tool', '--no-default-features', '--features=answer',
+  ] });
+  assert.equal(add.code, 0, add.output);
+  const manifest = new TextDecoder().decode(add.manifestEdit.cargoManifest.bytes);
+  assert.match(manifest, /\[dev-dependencies\]/);
+  assert.match(manifest, /tool = .*path = "\.\.\/local crates\/widget"/);
+  assert.match(manifest, /features = \["answer"\]/);
+  assert.match(manifest, /default-features = false/);
+  files['app/Cargo.toml'] = manifest;
+  const tests = await run({ ...job, target: 'cargo-test' });
+  assert.equal(tests.code, 0, tests.output);
+  assert.match(tests.output, /feature_enabled \.\.\. ok/);
+  const remove = await run({ ...job, target: 'cargo-remove', programArgs: ['--dev', 'tool'] });
+  assert.equal(remove.code, 0, remove.output);
+  assert.doesNotMatch(new TextDecoder().decode(remove.manifestEdit.cargoManifest.bytes), /tool =/);
+  await assert.rejects(run({ ...job, target: 'cargo-add', programArgs: ['--path=../../../elsewhere'] }), /outside the open project/);
 });

@@ -419,8 +419,8 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   const project = messages(metadata.stdout).find(entry => Array.isArray(entry.packages));
   if (!project) throw new Error('Cargo did not return workspace metadata.');
   if (dependencyEdit) {
-    const { action, crates } = dependencyEdit;
-    const result = await cargo([action, ...crates]);
+    const { action, args } = dependencyEdit;
+    const result = await cargo([action, ...args]);
     if (result.code) return { code: result.code };
     const lock = lookup(root, project.workspace_root + '/Cargo.lock')?.data;
     return {

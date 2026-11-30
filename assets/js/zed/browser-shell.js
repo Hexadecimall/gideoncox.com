@@ -2,7 +2,7 @@ import { LineBuffer } from '../terminal/line-buffer.js';
 import { joinBytes } from './lsp-stream.js';
 import { isBrowserProject } from './paths.js';
 
-const WORKER = '/editor/runtime/ark/worker.js?v=cargo-test-1';
+const WORKER = '/editor/runtime/ark/worker.js?v=cargo-deps-1';
 const SESSION_PREFIX = 'browser-shell:';
 const LINE_LIMIT = 16_384;
 const encoder = new TextEncoder();
@@ -181,14 +181,14 @@ class BrowserShellProcess {
     }
   }
 
-  async openCargo({ action, programArgs, crates }) {
+  async openCargo({ action, programArgs }) {
     const { root } = this.mount;
     let directory = this.cwd;
     while (directory === root || directory.startsWith(root + '/')) {
       const script = directory + '/Cargo.toml';
       const [kind] = await this.project.fs(root, 'metadata', [script]);
       if (kind === 'f') {
-        return this.browser.openCargo({ root, cwd: this.cwd, script, action, programArgs, crates });
+        return this.browser.openCargo({ root, cwd: this.cwd, script, action, programArgs });
       }
       if (directory === root) break;
       directory = directory.slice(0, directory.lastIndexOf('/'));

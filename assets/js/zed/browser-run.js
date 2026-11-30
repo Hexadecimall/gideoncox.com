@@ -9,7 +9,7 @@ const PROGRAMS = new Map([
   ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=clang-project-options-1',
     targets: CLANG_TARGETS }],
   ['browser-zig', { label: 'Zig', worker: '/editor/runtime/compiler/worker.js?v=6', targets: ['wasi'] }],
-  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-test-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test'] }],
+  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-deps-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test'] }],
 ]);
 const SESSION_PREFIX = 'browser-run:';
 const MAX_FILE = 2 * 1024 * 1024;
@@ -185,12 +185,12 @@ export class BrowserRunBridge {
     });
   }
 
-  async openCargo({ root, cwd, script, action, programArgs, crates }) {
+  async openCargo({ root, cwd, script, action, programArgs }) {
     const targets = { build: 'cargo-build', run: 'wasi', test: 'cargo-test', clippy: 'clippy', add: 'cargo-add', remove: 'cargo-remove' };
     const source = await readProjectFile(this.zed, script);
     return this.start({
       root, cwd: root, script, source, command: 'browser-rust', target: targets[action],
-      programArgs, crates, cargoDirectory: cwd,
+      programArgs, cargoDirectory: cwd,
     });
   }
 
@@ -234,7 +234,7 @@ export class BrowserRunBridge {
     });
   }
 
-  async start({ root, cwd, script, scriptArgument, source, command, target, programArgs, cargoDirectory, crates }) {
+  async start({ root, cwd, script, scriptArgument, source, command, target, programArgs, cargoDirectory }) {
     if (programArgs?.some(arg => typeof arg !== 'string' || arg.includes('\0'))) {
       throw new Error('Program arguments must be strings without NUL characters.');
     }
@@ -259,7 +259,7 @@ export class BrowserRunBridge {
     const worker = reusableClang ? this.takeClangWorker(program.worker) : this.makeWorker(program.worker);
     const retainWorker = reusableClang ? worker => this.retainClangWorker(worker) : undefined;
     const saveLock = command === 'browser-rust' ? lock => saveCargoLockfile(this.zed, root, lock) : undefined;
-    const saveManifest = crates && (async (manifest, lock) => {
+    const saveManifest = (target === 'cargo-add' || target === 'cargo-remove') && (async (manifest, lock) => {
       if (root + '/' + manifest.path !== script) throw new Error('Cargo returned an unexpected manifest.');
       await saveCargoManifest(this.zed, root, manifest);
       if (lock) await saveLock(lock);
@@ -288,7 +288,7 @@ export class BrowserRunBridge {
       if (reusableClang) worker.postMessage({ type: 'prepare-clang', target });
       const files = await readProject(this.zed, { cwd: root, script, source, command, target }, running);
       if (running()) process.worker.postMessage({
-        cwd, script, scriptArgument, files, command, target, programArgs, cargoDirectory, crates, stdin: process.stdin.buffer,
+        cwd, script, scriptArgument, files, command, target, programArgs, cargoDirectory, stdin: process.stdin.buffer,
         reusableClang,
       });
     };
