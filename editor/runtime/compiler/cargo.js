@@ -169,6 +169,32 @@ async function runCompiler(compiler, root, request, loadHostLibraries, command =
 }
 
 // Keep Cargo's package and target selection. rustdoc is a separate toolchain.
+// Cargo selects packages, targets, and features. The browser owns the toolchain,
+// output directory, and diagnostic protocol.
+function buildArguments(args) {
+  const switches = ['--workspace', '--all', '--all-features', '--no-default-features', '--release',
+    '--lib', '--bins', '--examples', '--tests', '--benches', '--all-targets', '--locked'];
+  const withValue = ['--package', '-p', '--exclude', '--features', '-F', '--bin', '--example', '--test', '--bench', '--profile'];
+  const options = [];
+  for (let index = 0; index < args.length; index++) {
+    const argument = args[index];
+    if (argument === '--help' || argument === '-h') return ['--help'];
+    if (switches.includes(argument)) {
+      options.push(argument);
+      continue;
+    }
+    const attached = /^(-[pF])=?(.+)$/.exec(argument);
+    const equals = argument.indexOf('=');
+    const flag = attached?.[1] ?? (equals < 0 ? argument : argument.slice(0, equals));
+    const inline = attached?.[2] ?? (equals < 0 ? undefined : argument.slice(equals + 1));
+    if (!withValue.includes(flag)) throw new Error(`Unsupported browser build option: ${flag}`);
+    const value = inline ?? args[++index];
+    if (!value || value.startsWith('-')) throw new Error(`${flag} requires a value.`);
+    options.push(flag, value);
+  }
+  return options;
+}
+
 function testArguments(args) {
   const separator = args.indexOf('--');
   const options = separator < 0 ? args : args.slice(0, separator);
@@ -343,11 +369,11 @@ export async function checkRustFile(directory, source, output) {
   return { code: result.code, diagnostics };
 }
 
-export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, dependencyEdit, testArgs, runTest, onLockfile } = {}) {
-  const testOptions = runTest ? testArguments(testArgs) : [];
+export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, checkOnly = false, buildArgs = [], dependencyEdit, testArgs, runTest, onLockfile } = {}) {
+  const options = runTest ? testArguments(testArgs) : buildArguments(buildArgs);
   const loadCompiler = () => loadRustToolchain(clippy ? CLIPPY : undefined);
   // Preload in parallel for builds. Manifest edits and help usually need only Cargo.
-  const needsBuild = !dependencyEdit && testOptions[0] !== '--help';
+  const needsBuild = !dependencyEdit && options[0] !== '--help';
   const [cargoModule, preloaded] = await Promise.all([
     loadModule('cargo.wasm.gz'), needsBuild ? loadCompiler() : undefined,
   ]);
@@ -421,8 +447,8 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     return { code, stdout: stdout.take() };
   };
 
-  if (testOptions[0] === '--help') {
-    const help = await cargo(['test', '--help']);
+  if (options[0] === '--help') {
+    const help = await cargo([runTest ? 'test' : checkOnly ? 'check' : 'build', '--help']);
     output.write(help.stdout);
     return { code: help.code };
   }
@@ -442,12 +468,12 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     };
   }
   const selected = buildOnly || runTest ? undefined : packageTarget(project, path, `${PROJECT}/${source}`, { check: clippy });
-  const command = runTest ? ['test'] : clippy ? ['check'] : selected?.kind === 'test' ? ['test', '--no-run'] : ['build'];
+  const command = runTest ? ['test'] : clippy || checkOnly ? ['check'] : selected?.kind === 'test' ? ['test', '--no-run'] : ['build'];
   const build = await cargo([
     ...command,
     ...(selected ? ['--package', selected.pkg.name, '--' + selected.kind, selected.target.name] : []), '--target', TARGET,
     '--target-dir', BUILD, '--message-format=json-render-diagnostics', '-j1',
-    ...testOptions,
+    ...options,
   ]);
   let executable;
   const cargoMessages = messages(build.stdout);

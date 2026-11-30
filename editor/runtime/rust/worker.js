@@ -4,7 +4,7 @@ import { browserRustProject, SYSROOT } from './project.js?v=cargo-features-1';
 import { allocateRustMemory } from './shared-memory.js?v=1';
 import { TOOLCHAIN } from './standard-library.js';
 import { LspFrames, applyDocumentChanges, documentReplacement, lspFrame } from '/assets/js/zed/lsp-stream.js?v=document-edits-1';
-import { createRustfmt, rustfmtConfig } from './rustfmt/format.js?v=1';
+import { createRustfmt, rustfmtConfig } from './rustfmt/format.js?v=cache-1';
 import { filePath, fileUri, RustDiagnostics } from './diagnostics.js?v=quickfix-1';
 
 const TARGET = 'wasm32-wasip1';

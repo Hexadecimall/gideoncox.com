@@ -243,7 +243,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-features-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-check-1');
   const manifest = findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -286,14 +286,16 @@ async function rustBuild(job, settings, output) {
     return { code };
   }
   if (manifest) {
-    print(output, `Building ${manifest} with Cargo`);
-    const buildOnly = job.target === 'cargo-build';
+    const checkOnly = job.target === 'cargo-check';
+    print(output, `${checkOnly ? 'Checking' : 'Building'} ${manifest} with Cargo`);
+    const buildOnly = checkOnly || job.target === 'cargo-build';
     const runTest = job.target === 'cargo-test' ? async (binary, name, args, mounts, env) => {
       const result = await runProgram(binary, name, args, project, output, job.stdin, mounts, env);
       return result.code;
     } : undefined;
     const { code, binary, executable, testMounts, buildOutput, diagnostics } =
-      await buildCargo({ buildOnly, runTest, testArgs: job.programArgs ?? [] });
+      await buildCargo({ buildOnly, checkOnly, buildArgs: buildOnly ? job.programArgs : undefined,
+        runTest, testArgs: job.programArgs ?? [] });
     const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
     postMessage({ cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics ?? []) });
     if (code) return { code };
@@ -311,7 +313,7 @@ async function rustBuild(job, settings, output) {
     }
     return runProgram(binary, executable, settings.args ?? [], project, output, job.stdin, testMounts);
   }
-  if (job.target === 'cargo-build' || job.target === 'cargo-test') throw new Error('No Cargo.toml in this file’s project.');
+  if (['cargo-build', 'cargo-check', 'cargo-test'].includes(job.target)) throw new Error('No Cargo.toml in this file’s project.');
   const { compileRust } = await import('./rustc.js?v=worker-lifetime-1');
   print(output, `Compiling ${source}`);
   const { code, binary } = await compileRust(project.dir, source, output);

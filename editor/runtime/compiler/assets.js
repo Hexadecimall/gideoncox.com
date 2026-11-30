@@ -3,14 +3,17 @@ import { compilerManifest } from './manifest.js';
 const CACHE = 'zed-compiler-assets-v1';
 const decoder = new TextDecoder();
 
-async function asset(name, consume) {
+async function assetUrl(name) {
   const hash = (await compilerManifest())[name];
   if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error(`Missing compiler asset ${name}.`);
-  const url = new URL(`./${name}?v=${hash}`, import.meta.url);
+  return new URL(`./${name}?v=${hash}`, import.meta.url);
+}
+
+async function asset(url, consume) {
   const cache = await globalThis.caches?.open(CACHE).catch(() => undefined);
   const hit = await cache?.match(url).catch(() => undefined);
   const response = hit ?? await fetch(url);
-  if (!response.ok || !response.body) throw new Error(`Could not load ${name} (${response.status}).`);
+  if (!response.ok || !response.body) throw new Error(`Could not load ${url.pathname.split('/').pop()} (${response.status}).`);
   const save = hit || !cache ? undefined : cache.put(url, response.clone()).catch(() => {});
   try {
     const result = await consume(response.body.pipeThrough(new DecompressionStream('gzip')));
@@ -30,12 +33,16 @@ async function asset(name, consume) {
   }
 }
 
-export function loadBytes(name) {
-  return asset(name, async stream => new Uint8Array(await new Response(stream).arrayBuffer()));
+export async function loadBytes(name) {
+  return asset(await assetUrl(name), async stream => new Uint8Array(await new Response(stream).arrayBuffer()));
 }
 
-export function loadModule(name) {
-  return asset(name, stream => WebAssembly.compileStreaming(new Response(stream, {
+export async function loadModule(name) {
+  return loadVersionedModule(await assetUrl(name));
+}
+
+export function loadVersionedModule(url) {
+  return asset(url, stream => WebAssembly.compileStreaming(new Response(stream, {
     headers: { 'Content-Type': 'application/wasm' },
   })));
 }
@@ -44,8 +51,8 @@ function tarField(bytes, start, length) {
   return decoder.decode(bytes.subarray(start, start + length)).split('\0', 1)[0];
 }
 
-export function loadArchive(name) {
-  return asset(name, async stream => {
+export async function loadArchive(name) {
+  return asset(await assetUrl(name), async stream => {
     const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
     const files = new Map();
     for (let offset = 0; offset + 512 <= bytes.length;) {

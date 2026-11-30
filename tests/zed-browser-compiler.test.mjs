@@ -335,6 +335,33 @@ test('Cargo Build compiles a library workspace from its manifest without running
   assert.equal(again.lockfile, undefined);
 });
 
+test('Cargo check selects workspace packages and features and reports type errors without running', async () => {
+  const job = { command: 'browser-rust', target: 'cargo-check', script: 'Cargo.toml', files: {
+    'Cargo.toml': '[workspace]\nmembers=["core", "broken"]\nresolver="2"\n',
+    'core/Cargo.toml': '[package]\nname="core-demo"\nversion="0.1.0"\nedition="2021"\n[features]\nfast=[]',
+    'core/src/lib.rs': '#[cfg(not(feature="fast"))] compile_error!("enable fast");',
+    'broken/Cargo.toml': '[package]\nname="broken"\nversion="0.1.0"\nedition="2021"',
+    'broken/src/lib.rs': 'pub fn value() -> u32 { "invalid" }',
+  } };
+  for (const [target, programArgs] of [
+    ['cargo-check', ['-p', 'core-demo', '--features=fast']],
+    ['cargo-build', ['-pcore-demo', '-Ffast']],
+  ]) {
+    const selected = await run({ ...job, target, programArgs });
+    assert.equal(selected.code, 0, selected.output);
+    assert.ok(!selected.ranProgram);
+  }
+  const broken = await run({ ...job, programArgs: ['--workspace', '--all-features'] });
+  assert.equal(broken.code, 101, broken.output);
+  assert.match(broken.output, /mismatched types/);
+  assert.ok(broken.cargoDiagnostics.some(item => item.path.endsWith('/broken/src/lib.rs')));
+  const help = await run({ ...job, programArgs: ['--help'] });
+  assert.equal(help.code, 0, help.output);
+  assert.match(help.output, /cargo check/i);
+  assert.ok(!help.fetched.has('rustc.wasm.gz'));
+  await assert.rejects(run({ ...job, programArgs: ['-p'] }), /requires a value/);
+});
+
 test('Cargo builds the selected Rust binary with a workspace path dependency', async () => {
   const files = {
     'Cargo.toml': '[workspace]\nmembers = ["app", "message"]\nresolver = "2"\n',

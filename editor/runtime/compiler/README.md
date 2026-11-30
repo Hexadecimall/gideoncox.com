@@ -105,6 +105,8 @@ Use `cargo add --path ../widget` to link a crate in the open project. Paths
 are relative to the terminal’s current directory. For example,
 `cargo add --dev --path ../widget --rename fixture -F test-utils` adds a
 dev dependency with a feature enabled. Remove it with `cargo remove --dev fixture`.
+Use `cargo check --workspace --all-targets` to type-check the workspace, or
+`cargo build -p widget --features tracing` to build one package with a feature enabled.
 Run `cargo build`, `cargo clippy`, or
 `cargo run -- "two words"` from a package directory or one of its subdirectories.
 The terminal uses the nearest manifest and sets `$?` to the task's exit code.

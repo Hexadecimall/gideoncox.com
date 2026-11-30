@@ -80,15 +80,15 @@ export class Shell {
         const args = this.expand(node.words.slice(1));
         if (command === 'cargo') {
           const [action, separator, ...programArgs] = args;
-          if (action === 'test' || ((action === 'add' || action === 'remove') && args.length > 1)) {
+          if (['build', 'check', 'test'].includes(action) || ((action === 'add' || action === 'remove') && args.length > 1)) {
             return { ...empty(), cwd: this.env.PWD, cargo: { action, programArgs: args.slice(1) } };
           }
-          if ((action === 'build' || action === 'clippy') && args.length === 1
+          if (action === 'clippy' && args.length === 1
             || action === 'run' && (args.length === 1 || separator === '--')) {
             return { ...empty(), cwd: this.env.PWD, cargo: { action, programArgs } };
           }
           this.status = args.length && args[0] !== '--help' ? 2 : 0;
-          return { ...empty(this.status), out: 'Usage: cargo build | cargo run [-- args] | cargo test [options] | cargo clippy | cargo add [options] crate[@version] | cargo add --path directory | cargo remove [options] crate\n', cwd: this.env.PWD };
+          return { ...empty(this.status), out: 'Usage: cargo check [options] | cargo build [options] | cargo run [-- args] | cargo test [options] | cargo clippy | cargo add [options] crate[@version] | cargo add --path directory | cargo remove [options] crate\n', cwd: this.env.PWD };
         }
         const endOfOptions = args[0] === '--';
         if (endOfOptions) args.shift();

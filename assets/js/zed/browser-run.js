@@ -9,7 +9,7 @@ const PROGRAMS = new Map([
   ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=clang-project-options-1',
     targets: CLANG_TARGETS }],
   ['browser-zig', { label: 'Zig', worker: '/editor/runtime/compiler/worker.js?v=6', targets: ['wasi'] }],
-  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-features-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test'] }],
+  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-check-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test'] }],
 ]);
 const SESSION_PREFIX = 'browser-run:';
 const MAX_FILE = 2 * 1024 * 1024;
@@ -186,7 +186,7 @@ export class BrowserRunBridge {
   }
 
   async openCargo({ root, cwd, script, action, programArgs }) {
-    const targets = { build: 'cargo-build', run: 'wasi', test: 'cargo-test', clippy: 'clippy', add: 'cargo-add', remove: 'cargo-remove' };
+    const targets = { build: 'cargo-build', check: 'cargo-check', run: 'wasi', test: 'cargo-test', clippy: 'clippy', add: 'cargo-add', remove: 'cargo-remove' };
     const source = await readProjectFile(this.zed, script);
     return this.start({
       root, cwd: root, script, source, command: 'browser-rust', target: targets[action],
@@ -279,7 +279,7 @@ export class BrowserRunBridge {
       finally { link.remove(); }
       setTimeout(() => URL.revokeObjectURL(url), 30_000);
       process.append(encoder.encode(`Built ${link.download}\r\n`));
-    }, onBuild, retainWorker, saveLock, saveManifest, target === 'cargo-test' ? 'Test exit code' : 'Build exit code');
+    }, onBuild, retainWorker, saveLock, saveManifest, target === 'cargo-test' ? 'Test exit code' : target === 'cargo-check' ? 'Check exit code' : 'Build exit code');
     if (command !== 'browser-python') this.compiling = id;
     this.sessions.set(id, process);
     process.append(encoder.encode(`Starting ${program.label}…\r\n`));

@@ -1,21 +1,13 @@
 import { ConsoleStdout, File, OpenFile, PreopenDirectory, WASI } from '../wasi/index.js';
+import { loadVersionedModule } from '../../compiler/assets.js?v=rustfmt-cache-1';
 import { parse as parseToml } from '../toml/index.js';
 
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
-const formatterUrl = new URL('./rust_fmt.wasm.gz?v=0.5.0', import.meta.url);
+const formatterUrl = new URL('./rust_fmt.wasm.gz?v=85177eabf8752edec6bbd1cbef6ceb0c5dfb0ed14e8d7f7e750dd30eefbf881a', import.meta.url);
 const editions = new Set(['2015', '2018', '2021', '2024']);
 
-async function loadRustfmt() {
-  const response = await fetch(formatterUrl);
-  if (!response.ok || !response.body) throw new Error('Could not download rustfmt.');
-  const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
-  return WebAssembly.compileStreaming(new Response(stream, {
-    headers: { 'Content-Type': 'application/wasm' },
-  }));
-}
-
-export function createRustfmt(load = loadRustfmt) {
+export function createRustfmt(load = () => loadVersionedModule(formatterUrl)) {
   let compiled;
   let reactor;
   return async function format(text, config) {
