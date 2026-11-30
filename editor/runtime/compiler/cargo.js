@@ -2,8 +2,9 @@ import { Directory, OpenDirectory, PreopenDirectory, wasi } from '../rust/wasi/i
 import { mountArchive, writeFile } from '../terminal-wasi.js?v=archive-mount-1';
 import { loadArchive, loadBytes, loadModule } from './assets.js?v=libtest-1';
 import { MAX_TOOL_BYTES } from './cargo-imports.js?v=registry-1';
-import { CargoRegistry } from './cargo-registry.js?v=1';
-import { loadRustToolchain, RUST_ENV, runRustTool } from './rustc.js?v=archive-mount-1';
+import { CargoRegistry, offlineCargoRegistry } from './cargo-registry.js?v=offline-1';
+import { cargoUsesOfflineMode } from './cargo-dependencies.js?v=offline-1';
+import { loadRustToolchain, RUST_ENV, runRustTool } from './rustc.js?v=registry-mount-1';
 
 import { compilerManifest } from './manifest.js';
 import { CargoAnalysis } from './cargo-analysis.js?v=cargo-features-1';
@@ -57,15 +58,17 @@ function openPath(...args) {
   if (result.fd_obj instanceof OpenDirectory) {
     result.fd_obj.path_readlink = readlink;
     result.fd_obj.path_open = openPath;
+    if (this.prepare_path) result.fd_obj.prepare_path = this.prepare_path;
   }
   return result;
 }
 
-function mount(name, directory) {
+function mount(name, directory, prepare) {
   const preopen = new PreopenDirectory(name, new Map());
   preopen.dir = directory;
   preopen.path_readlink = readlink;
   preopen.path_open = openPath;
+  if (prepare) preopen.prepare_path = prepare;
   return preopen;
 }
 
@@ -181,7 +184,7 @@ async function runCompiler(compiler, root, request, loadHostLibraries, command =
 // output directory, and diagnostic protocol.
 function buildArguments(args) {
   const switches = ['--workspace', '--all', '--all-features', '--no-default-features', '--release',
-    '--lib', '--bins', '--examples', '--tests', '--benches', '--all-targets', '--locked'];
+    '--lib', '--bins', '--examples', '--tests', '--benches', '--all-targets', '--locked', '--offline', '--frozen'];
   const withValue = ['--package', '-p', '--exclude', '--features', '-F', '--bin', '--example', '--test', '--bench', '--profile'];
   const options = [];
   for (let index = 0; index < args.length; index++) {
@@ -482,13 +485,22 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     return result;
   }
 
+  let offline;
   const cargo = async ([subcommand, ...args], writeStdout) => {
+    if (cargoUsesOfflineMode(subcommand, args) && !offline) {
+      offline = await offlineCargoRegistry();
+      root.contents.set('browser-registry', offline.directory);
+      // Keep the registry default below explicit Cargo configuration.
+      writeFile(root, '/cargo-home/config.toml', ENCODER.encode(
+        '[source.crates-io]\nreplace-with="browser-cache"\n'
+        + '[source.browser-cache]\nlocal-registry="/browser-registry"\n'), true);
+    }
     const stdout = writeStdout ? undefined : capture(2 * MAX_TOOL_BYTES);
     const stderr = cargoTerminalOutput(output);
     const code = await runRustTool({
       wasmModule: cargoModule, args: [CARGO, subcommand, '--manifest-path', path, ...args],
       env: task ? [...CARGO_ENV, `CARGO_TARGET_WASM32_WASIP1_RUNNER=${WASI_RUNNER}`] : CARGO_ENV,
-      directories: [mount('.', directory), ...(metadataRoot ? [mount(metadataRoot, directory)] : []), mount('/', root)],
+      directories: [mount('.', directory), ...(metadataRoot ? [mount(metadataRoot, directory)] : []), mount('/', root, offline?.prepare)],
       stdout: writeStdout ?? stdout.write,
       stderr: stderr.write,
       spawn: async request => {

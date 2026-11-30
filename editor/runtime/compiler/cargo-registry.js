@@ -1,3 +1,6 @@
+import { Directory, File, wasi } from '../rust/wasi/index.js';
+import { placeFile } from '../terminal-wasi.js?v=registry-mount-1';
+
 const CACHE = 'zed-crates-io-v1';
 const INDEX = 'https://index.crates.io';
 const MIRROR = 'https://raw.githubusercontent.com/rust-lang/crates.io-index/master';
@@ -33,6 +36,60 @@ export function publicCargoResource(value) {
   if (!match) return null;
   const [, name, version] = match;
   return { address: `${DOWNLOAD}/crates/${name}/${name}-${version}.crate`, archive: true };
+}
+
+// Cargo's local-registry source verifies the archive checksum before extraction.
+export async function offlineCargoRegistry() {
+  const directory = new Directory(new Map([['index', new Directory(new Map())]]));
+  const loaders = new WeakMap();
+  const versions = new Map();
+  const cache = await globalThis.caches?.open(CACHE).catch(() => undefined);
+  function lazyFile(path, load) {
+    const file = new File([], { readonly: true });
+    placeFile(directory, path, file);
+    loaders.set(file, load);
+  }
+  const keys = cache ? await cache.keys() : [];
+  for (const key of keys) {
+    const url = new URL(key.url);
+    const match = url.origin === DOWNLOAD && !url.search && crateArchive.exec(url.pathname);
+    if (!match) continue;
+    const [, name, version] = match;
+    const indexName = name.toLowerCase();
+    if (!versions.has(indexName)) versions.set(indexName, new Set());
+    versions.get(indexName).add(version);
+    lazyFile(`/${name}-${version}.crate`, async () => {
+      const response = await cache.match(key);
+      if (!response?.ok) throw new Error(`The cached archive for ${name} ${version} is unavailable.`);
+      return readResponse(response);
+    });
+  }
+  for (const [name, installed] of versions) {
+    const path = indexPath(name);
+    lazyFile('/index' + path, async () => {
+      const response = await cache.match(publicCargoResource(INDEX + path).address);
+      if (!response?.ok) throw new Error(`The cached registry index for ${name} is unavailable.`);
+      const records = new TextDecoder().decode(await readResponse(response)).split('\n').filter(line => {
+        if (!line.trim()) return false;
+        const record = JSON.parse(line);
+        return record.name?.toLowerCase() === name && installed.has(record.vers);
+      });
+      return new TextEncoder().encode(records.join('\n') + '\n');
+    });
+  }
+  return {
+    directory,
+    prepare(path) {
+      const { inode_obj: file } = this.path_lookup(path, 0);
+      const load = loaders.get(file);
+      if (!load) return;
+      return load().then(bytes => {
+        file.data = bytes;
+        loaders.delete(file);
+        return wasi.ERRNO_SUCCESS;
+      }, () => wasi.ERRNO_IO);
+    },
+  };
 }
 
 async function readResponse(response) {

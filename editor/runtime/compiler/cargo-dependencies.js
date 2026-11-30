@@ -20,6 +20,20 @@ export class CargoManifestError extends Error {
 const runValueOptions = new Set(['--package', '--bin', '--example', '--features', '--jobs',
   '--profile', '--target', '--target-dir', '--message-format', '--color', '--config', '--lockfile-path']);
 
+function runOptionTakesValue(arg) {
+  return runValueOptions.has(arg) || /^-[vqr]*[pFjZ]$/.test(arg);
+}
+
+export function cargoUsesOfflineMode(command, args) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--' || (command === 'run' && (arg === '-' || !arg.startsWith('-')))) break;
+    if (arg === '--offline' || arg === '--frozen') return true;
+    if (command === 'run' && runOptionTakesValue(arg) && args[i + 1] && !args[i + 1].startsWith('-')) i++;
+  }
+  return false;
+}
+
 export function selectCargoManifest(action, args, root, cwd) {
   let script;
   const programArgs = [];
@@ -42,7 +56,7 @@ export function selectCargoManifest(action, args, root, cwd) {
       continue;
     }
     programArgs.push(arg);
-    if (action === 'run' && (runValueOptions.has(arg) || /^-[vqr]*[pFjZ]$/.test(arg))
+    if (action === 'run' && runOptionTakesValue(arg)
       && args[i + 1] !== undefined && !args[i + 1].startsWith('-')) {
       programArgs.push(args[++i]);
     }
@@ -50,7 +64,7 @@ export function selectCargoManifest(action, args, root, cwd) {
   return { script, programArgs };
 }
 
-const sharedFlags = new Set(['--dev', '--build']);
+const sharedFlags = new Set(['--dev', '--build', '--offline', '--frozen', '--locked']);
 const addFlags = new Set(['--optional', '--no-optional', '--default-features', '--no-default-features']);
 const addValues = new Set(['--path', '--rename', '--features', '-F']);
 

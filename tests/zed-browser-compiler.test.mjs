@@ -770,6 +770,88 @@ test('Cargo checks, unpacks, and compiles direct and transitive sparse registry 
   assert.match(fresh.output, /crate answer: 102/);
 });
 
+test('Cargo resolves offline from downloaded crates, checks archives and enforces frozen lockfiles', async t => {
+  const packages = new Map();
+  const cache = {
+    async put(key, response) { packages.set(key, response); },
+    async keys() { return [...packages.keys()].map(url => new Request(url)); },
+    async match(key) { return packages.get(key.url ?? key)?.clone(); },
+  };
+  const previous = globalThis.caches;
+  globalThis.caches = { async open(name) { return name === 'zed-crates-io-v1' ? cache : undefined; } };
+  t.after(() => { if (previous) globalThis.caches = previous; else delete globalThis.caches; });
+  const name = 'savedcrate';
+  const registry = new Map([['https://index.crates.io/config.json', '{"dl":"https://static.crates.io/crates"}']]);
+  const index = 'https://index.crates.io/sa/ve/savedcrate';
+  const archiveUrl = 'https://static.crates.io/crates/savedcrate/savedcrate-0.1.0.crate';
+  const manifest = (name, version) => `[package]\nname="${name}"\nversion="${version}"\nedition="2021"\n`;
+  const archive = crateTar(name, { 'Cargo.toml': manifest(name, '0.1.0'), 'src/lib.rs': 'pub fn answer() -> u8 { 42 }' }, '0.1.0');
+  const record = { name, vers: '0.1.0', deps: [], features: {}, yanked: false, cksum: createHash('sha256').update(archive).digest('hex') };
+  registry.set(index, [record, { ...record, vers: '0.1.1' }].map(r => JSON.stringify(r)).join('\n') + '\n');
+  registry.set(archiveUrl, archive);
+  const files = {
+    'Cargo.toml': manifest('offline-demo', '0.1.0') + '[dependencies]\nsavedcrate="=0.1.0"\n',
+    'src/main.rs': 'fn main(){println!("offline {}",savedcrate::answer())}',
+  };
+  const job = { command: 'browser-rust', script: 'Cargo.toml', files };
+  const fetchJob = { ...job, target: 'cargo-fetch' };
+  const first = await run({ ...fetchJob, programArgs: ['--offline'] });
+  assert.equal(first.code, 101, first.output);
+  assert.equal(first.fetched.has('savedcrate'), false);
+  const online = await run({ ...fetchJob, registry });
+  assert.equal(online.code, 0, online.output);
+  assert.ok(packages.has(archiveUrl));
+  const missingLock = await run({ ...fetchJob, programArgs: ['--frozen'] });
+  assert.equal(missingLock.code, 101, missingLock.output);
+  assert.equal(missingLock.lockfile, undefined);
+  // A similarly named program argument must still allow an online dependency fetch.
+  packages.clear();
+  const forwarded = await run({ ...job, registry, target: 'cargo-run', programArgs: ['argument', '--offline'] });
+  assert.equal(forwarded.code, 0, forwarded.output);
+  assert.ok(forwarded.fetched.has('savedcrate-0.1.0.crate'));
+  let unrelatedReads = 0;
+  packages.set('https://static.crates.io/crates/unrelated/unrelated-1.0.0.crate', {
+    clone() { unrelatedReads++; return new Response('unrelated archive'); },
+  });
+  files['Cargo.lock'] = online.lockfile.bytes;
+  const frozen = await run({ ...job, target: 'cargo-run', programArgs: ['--frozen'] });
+  assert.equal(frozen.code, 0, frozen.output);
+  assert.match(frozen.output, /offline 42/);
+  assert.equal(frozen.lockfile, undefined);
+  for (const resource of ['config.json', 'savedcrate', 'savedcrate-0.1.0.crate']) assert.equal(frozen.fetched.has(resource), false);
+  delete files['Cargo.lock'];
+  files['Cargo.toml'] = files['Cargo.toml'].replace('=0.1.0', '0.1');
+  const offline = await run({ ...job, target: 'cargo-build', programArgs: ['--offline'] });
+  assert.equal(offline.code, 0, offline.output);
+  const lib = offline.buildOutput.registry.libraries.find(lib => lib.name === name);
+  assert.ok(lib?.files.some(([path]) => path === lib.source));
+  assert.ok(offline.buildOutput.registry.links.some(link => link.deps.some(([dep, path]) => dep === name && path === lib.source)));
+  assert.match(new TextDecoder().decode(offline.lockfile.bytes), /name = "savedcrate"\nversion = "0.1.0"/);
+  const staleFiles = { ...files, 'Cargo.lock': online.lockfile.bytes,
+    'Cargo.toml': files['Cargo.toml'].replace('savedcrate="0.1"', 'savedcrate="=0.1.1"') };
+  const stale = await run({ ...fetchJob, files: staleFiles, programArgs: ['--frozen'] });
+  assert.equal(stale.code, 101, stale.output);
+  assert.equal(stale.lockfile, undefined);
+  const editFiles = { ...files, 'Cargo.toml': manifest('offline-demo', '0.1.0') };
+  const edit = await run({ ...job, files: editFiles, target: 'cargo-add', programArgs: ['--offline', name] });
+  assert.equal(edit.code, 0, edit.output);
+  assert.match(new TextDecoder().decode(edit.manifestEdit.cargoManifests[0].bytes), /savedcrate = "0.1.0"/);
+  const configured = await run({ ...fetchJob, files: { ...files,
+    '.cargo/config.toml': '[source.crates-io]\nreplace-with="vendor"\n[source.vendor]\ndirectory="/workspace/vendor"',
+    'vendor/marker': '',
+  }, programArgs: ['--offline', '--config', '/workspace/.cargo/config.toml'] });
+  assert.equal(configured.code, 101, configured.output);
+  assert.match(configured.output, /vendor/);
+  packages.set(archiveUrl, new Response('damaged archive'));
+  const damaged = await run({ ...fetchJob, programArgs: ['--offline'] });
+  assert.equal(damaged.code, 101, damaged.output);
+  assert.match(damaged.output, /checksum/);
+  packages.delete(index + '?zed-cargo=1');
+  const evicted = await run({ ...fetchJob, programArgs: ['--offline'] });
+  assert.equal(evicted.code, 101, evicted.output);
+  assert.equal(unrelatedReads, 0);
+});
+
 test('cargo test selects workspace members and runs their unit and integration suites', async () => {
   const files = {
     'Cargo.toml': '[workspace]\nmembers=["core", "other"]\ndefault-members=["core"]\nresolver="2"',

@@ -126,6 +126,10 @@ are relative to the terminal’s current directory. For example,
 dev dependency with a feature enabled. Remove it with `cargo remove --dev fixture`.
 Use `cargo fetch` to download the workspace dependencies without building them.
 Use `cargo fetch --locked` to require the versions already in Cargo.lock.
+Run a build online once to cache the Rust compiler and standard library.
+Afterward, `cargo build --offline` resolves crates from the versions already
+downloaded on this device. Use `cargo run --frozen` to also require an
+up-to-date lockfile. Cargo verifies the cached archives before unpacking them.
 Use `cargo update` to refresh the workspace lockfile within the version requirements
 in Cargo.toml. Use `cargo update -p itoa --precise 1.0.15` to select a
 version, or `cargo update --dry-run` to preview changes.

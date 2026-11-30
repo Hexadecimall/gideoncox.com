@@ -1,5 +1,5 @@
 import { File, OpenFile, PreopenDirectory, ConsoleStdout } from '../rust/wasi/index.js';
-import { WASIFarm, wait_async_polyfill } from '../rust/wasi-threads.js?v=rename-1';
+import { WASIFarm, wait_async_polyfill } from '../rust/wasi-threads.js?v=registry-mount-1';
 import { mountArchive } from '../terminal-wasi.js?v=archive-mount-1';
 import { loadArchive, loadModule } from './assets.js';
 

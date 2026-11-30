@@ -885,6 +885,11 @@ var ye = (e) => {
 	}
 	async path_open(e, t, n, r, i, a, o) {
 		if (this.fds[e] !== void 0) {
+			const pending = this.fds[e].prepare_path?.(n);
+			if (pending) {
+				const error = await pending;
+				if (error) return [void 0, error];
+			}
 			let { ret: s, fd_obj: c } = this.fds[e].path_open(t, n, r, i, a, o);
 			if (s !== 0) return [void 0, s];
 			let [l, u] = await this.get_new_fd();
@@ -2215,6 +2220,11 @@ var It = class extends we {
 				case 29: {
 					let e = Atomics.load(s, 1), t = Atomics.load(s, 2), n = Atomics.load(s, 3), r = Atomics.load(s, 4), a = new Uint8Array(this.allocator.get_memory(n, r)), o = new TextDecoder().decode(a);
 					this.allocator.free(n, r);
+					const pending = this.fds[e]?.prepare_path?.(o);
+					if (pending) {
+						const error = await pending;
+						if (error) { l(error); break; }
+					}
 					let [u, d] = this.path_filestat_get(e, t, o);
 					u && (Atomics.store(c, 0, u.dev), Atomics.store(c, 1, u.ino), Atomics.store(i, 16, u.filetype), Atomics.store(c, 3, u.nlink), Atomics.store(c, 4, u.size), Atomics.store(c, 5, u.atim), Atomics.store(c, 6, u.mtim), Atomics.store(c, 7, u.ctim)), l(d);
 					break;

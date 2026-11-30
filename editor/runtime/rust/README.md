@@ -52,6 +52,8 @@ the checked-in patches for tool output allocation and virtual file loading.
 The standard library packer uses the same toolchain's installed source.
 The bundled WASI threads shim applies `path_rename` when both paths share a
 directory descriptor. Rust compilation uses it to publish temporary metadata.
+Its host waits for file preparation on open and stat when Cargo mounts the
+browser's downloaded crates as a local registry.
 
 ```sh
 sh packaging/zed/build-rust-analyzer.sh ANALYZER_SOURCE editor/runtime/rust

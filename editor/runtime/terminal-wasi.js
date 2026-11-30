@@ -3,7 +3,7 @@ import { makeStdinReader } from './python/stdin.js';
 
 const MAX_OUTPUT = 2 * 1024 * 1024;
 
-function placeFile(root, path, file) {
+export function placeFile(root, path, file) {
   const parts = path.slice(1).split('/');
   if (!path.startsWith('/') || parts.some(part => !part || part === '..' || part === '.')) {
     throw new Error('Invalid virtual file path.');
