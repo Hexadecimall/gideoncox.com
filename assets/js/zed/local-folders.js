@@ -322,7 +322,7 @@ export class LocalFolders {
     return files;
   }
 
-  async gitSnapshot(path, includeTree, { selectContents, configOnly = false } = {}) {
+  async gitSnapshot(path, includeTree, { selectContents, selectFiles, configOnly = false } = {}) {
     const root = await this.directory(this.parsed(path));
     const metadata = await entryAt(root, '.git');
     if (metadata?.kind !== 'directory') {
@@ -339,6 +339,22 @@ export class LocalFolders {
 
     for (let index = 0; index < directories.length; index++) {
       const [parent, directory] = directories[index];
+      if (parent === '' && selectFiles) {
+        const names = selectFiles(snapshot);
+        if (names) {
+          for (const name of names) {
+            const entry = await this.entry(`${path}/${name}`);
+            if (entry?.kind !== 'file') continue;
+            const file = await entry.getFile();
+            bytes += file.size;
+            if (bytes > MAX_GIT_SNAPSHOT_BYTES || snapshot.length >= MAX_GIT_ENTRIES) {
+              throw new Error('The repository exceeds the browser Git snapshot limit.');
+            }
+            snapshot.push([name, new Uint8Array(await file.arrayBuffer())]);
+          }
+          continue;
+        }
+      }
       if (parent === '' && selectContents) trackedPaths = await selectContents(snapshot);
       if (configOnly && parent === '.git/objects' && !followsIncludes) continue;
       const worktree = parent !== '.git' && !parent.startsWith('.git/');

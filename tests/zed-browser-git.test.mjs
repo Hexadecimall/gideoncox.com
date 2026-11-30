@@ -567,6 +567,31 @@ test('the browser Git worker can reopen a repository and preserve its real Git i
   assert.ok(reads.includes('generated/.gitignore'));
   assert.ok(!reads.includes('generated/ignored.bin') && !reads.includes('untracked.txt'));
 
+  const fullDiff = await mountedGit.requestSelectedFolder(snapshotPath, true, [['diff', 'head-worktree']]);
+  assert.match(decoder.decode(fullDiff.results[0]), /\+Line edited outside the editor\./);
+  const blameReads = [];
+  const blameMount = await folders.mount(folderFixture([
+    ...blameRepo, ['build/unrelated.bin', new Uint8Array(17 * 1024 * 1024)],
+  ], blameReads));
+  const diskLines = await mountedGit.requestSelectedFolder(blameMount, true, [
+    ['blame-buffer', hunkPath, String(dirtyBlame.length)],
+  ], dirtyBlame.slice());
+  assert.deepEqual(blameRecords(diskLines.results[0]), blameRecords(dirtyLines.results[0]));
+  const diskRevision = await mountedGit.requestSelectedFolder(blameMount, true, [['blame-revision', hunkPath, blameCommit]]);
+  assert.deepEqual(blameRecords(diskRevision.results[0]), blamed);
+  assert.deepEqual(new Set(blameReads.filter(name => !name.startsWith('.git/'))), new Set(['.mailmap', '.gitattributes']));
+
+  const customMapReads = [];
+  const customMap = blameRepo.map(([name, bytes]) => {
+    if (name === '.mailmap') return ['authors/aliases', bytes];
+    if (name === '.git/config') return [name, encoder.encode(decoder.decode(bytes) + '\n[mailmap]\nfile = authors/aliases\n')];
+    return [name, bytes];
+  });
+  const mappedMount = await folders.mount(folderFixture(customMap, customMapReads));
+  const mapped = await mountedGit.requestSelectedFolder(mappedMount, true, [['blame-revision', hunkPath, blameCommit]]);
+  assert.deepEqual(blameRecords(mapped.results[0]), blamed);
+  assert.ok(customMapReads.includes('authors/aliases'));
+
   const sourceBytes = encoder.encode(moved);
   const withExecutableIndex = await run(renameHead.metadata, [['set-index-text', newPath, 'true']], sourceBytes);
   const diskMode = folderFixture([...withExecutableIndex.metadata, [newPath, sourceBytes]], []);

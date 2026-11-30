@@ -11,11 +11,34 @@ const READ_OPERATIONS = new Set([
 
 function needsOnlyTrackedContents(operations) {
   return operations.length > 0 && operations.every(([operation, range]) =>
-    operation === 'status' || (operation === 'diff' || operation === 'diff-stat') && range === 'index-worktree');
+    operation === 'status' || (operation === 'diff' || operation === 'diff-stat') && (range === 'index-worktree' || range === 'head-worktree'));
+}
+
+// Blame uses committed blobs or the editor's supplied buffer. Only author
+// mappings and attributes for that path need to come from the working tree.
+function blameFiles(snapshot, operations) {
+  for (const [name, bytes] of snapshot) {
+    if ((name === '.git/config' || name === '.git/config.worktree') && bytes
+      && /include|mailmap|attributesfile|worktreeconfig/i.test(decoder.decode(bytes))) return;
+  }
+  const files = new Set(['.mailmap', '.gitattributes']);
+  for (const [, path] of operations) {
+    const parts = path.split('/');
+    if (parts.some(part => !part || part === '..' || part === '.' || part === '.git' || /[\\\0]/.test(part))) {
+      throw new Error('Invalid Git blame path.');
+    }
+    parts.pop();
+    let parent = '';
+    for (const part of parts) {
+      parent += part + '/';
+      files.add(parent + '.gitattributes');
+    }
+  }
+  return files;
 }
 
 export class BrowserGit {
-  constructor(makeWorker = () => new Worker('/editor/runtime/git/worker.js?v=git-stash-1', { type: 'module' })) {
+  constructor(makeWorker = () => new Worker('/editor/runtime/git/worker.js?v=offline-blame-1', { type: 'module' })) {
     this.makeWorker = makeWorker;
     this.pending = new Map();
     this.nextId = 0;
@@ -54,7 +77,7 @@ export class BrowserGit {
     const config = snapshot.find(([name]) => name === '.git/config')?.[1];
     // Custom ignore rules, worktree configuration, and included config files can
     // refer to arbitrary paths that need their real contents in the snapshot.
-    if (config && /excludesfile|include|worktree|objectformat/i.test(decoder.decode(config))) return undefined;
+    if (config && /excludesfile|attributesfile|include|worktree|objectformat/i.test(decoder.decode(config))) return undefined;
     const index = snapshot.find(([name]) => name === '.git/index')?.[1];
     if (!index) return new Set();
     const { results: [paths] } = await this.send([['.git/index', index.slice()]], [['index-paths']], null);
@@ -79,7 +102,9 @@ export class BrowserGit {
         ? snapshot => this.trackedPaths(snapshot) : undefined;
       const configOnly = !includeTree && operations.every(([operation]) =>
         operation === 'remotes' || operation === 'branch-remote');
-      entries = await folders.gitSnapshot(root, includeTree, { selectContents, configOnly });
+      const selectFiles = includeTree && operations.every(([op]) => op === 'blame-buffer' || op === 'blame-revision')
+        ? snapshot => blameFiles(snapshot, operations) : undefined;
+      entries = await folders.gitSnapshot(root, includeTree, { selectContents, selectFiles, configOnly });
     } finally {
       this.folderSnapshots--;
     }

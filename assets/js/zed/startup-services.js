@@ -1,11 +1,11 @@
 import { installFileDialogs } from './dialogs.js?v=workspace-controls-1';
 import { installNativeTerminal } from './native-terminal.js?v=cargo-tree-1';
-import { installNativeHost } from './native-host.js?v=folder-actions-1';
+import { installNativeHost } from './native-host.js?v=git-blame-1';
 import { BrowserPython } from './browser-python.js?v=workspace-ready-1';
 import { BrowserClangd } from './browser-clangd.js?v=shared-analyzer-1';
 import { BrowserRust } from './browser-rust.js?v=rustfmt-cache-1';
 import { BrowserRunBridge } from './browser-run.js?v=rustc-queries-1';
-import { BrowserGit } from './browser-git.js?v=git-stash-1';
+import { BrowserGit } from './browser-git.js?v=offline-blame-1';
 import { openBrowserDatabase } from './browser-database.js?v=history-1';
 
 async function prepareDatabase(notify) {

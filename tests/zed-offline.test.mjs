@@ -55,6 +55,14 @@ test('offline workers use their exact module version and retain isolation header
   assert.equal((await request(modulePath)).status, 404);
 });
 
+test('the browser Git manifest survives an offline reload', async () => {
+  const { request, network } = worker();
+  const manifest = '/editor/runtime/git/manifest.json';
+  await request(manifest);
+  network.response = undefined;
+  assert.equal(await (await request(manifest)).text(), 'first version');
+});
+
 test('the editor bookmark opens a warmed workspace offline after a direct visit', async () => {
   const { request, network } = worker();
   const nav = { mode: 'navigate' };

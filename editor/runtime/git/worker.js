@@ -1,5 +1,7 @@
 import { GitWasiWorktree, MAX_GIT_OUTPUT } from './repository.js?v=git-stash-1';
 
+import { loadVersionedModule } from '../compiler/assets.js?v=rustfmt-cache-1';
+
 let engine;
 
 async function loadEngine() {
@@ -7,10 +9,7 @@ async function loadEngine() {
   if (!manifest.ok) throw new Error('Could not load the browser Git manifest.');
   const { sha256 } = await manifest.json();
   if (typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) throw new Error('Invalid browser Git manifest.');
-  const response = await fetch(new URL(`./zed-git.wasm.gz?v=${sha256}`, import.meta.url));
-  if (!response.ok || !response.body) throw new Error('Could not download browser Git.');
-  const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
-  return WebAssembly.compileStreaming(new Response(stream, { headers: { 'Content-Type': 'application/wasm' } }));
+  return loadVersionedModule(new URL(`./zed-git.wasm.gz?v=${sha256}`, import.meta.url));
 }
 
 const writesWorktree = new Set([

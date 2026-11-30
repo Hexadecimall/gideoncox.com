@@ -18,7 +18,8 @@ function offlineKey(request, url) {
   }
   if ([...url.searchParams.keys()].some(key => key !== 'v')) return;
   const path = url.pathname;
-  if (path === '/editor/runtime/compiler/manifest.json' || runtimeFiles.some(pattern => pattern.test(path))) {
+  if (path === '/editor/runtime/compiler/manifest.json' || path === '/editor/runtime/git/manifest.json'
+    || runtimeFiles.some(pattern => pattern.test(path))) {
     return request.url;
   }
 }
