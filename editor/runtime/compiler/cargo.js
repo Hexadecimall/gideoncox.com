@@ -396,7 +396,7 @@ export async function checkRustFile(directory, source, output) {
   return { code: result.code, diagnostics };
 }
 
-export async function compileCargo(directory, manifest, source, output, { clippy = false, clippyArgs, buildOnly = false, checkOnly = false, buildArgs = [], treeArgs, updateArgs, dependencyEdit, task, onLockfile, recordCompilerQuery } = {}) {
+export async function compileCargo(directory, manifest, source, output, { clippy = false, clippyArgs, buildOnly = false, checkOnly = false, buildArgs = [], treeArgs, registryCommand, dependencyEdit, task, onLockfile, recordCompilerQuery } = {}) {
   const terminalClippy = clippyArgs && clippyArguments(clippyArgs);
   if (terminalClippy?.options.includes('--help')) {
     output.write(ENCODER.encode('Usage: cargo clippy [Cargo options] [-- lint flags]\n'
@@ -407,7 +407,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   const options = terminalClippy?.options ?? (task?.command === 'test' ? testArguments(task.args) : task?.args ?? buildArguments(buildArgs));
   const loadCompiler = () => loadRustToolchain(clippy ? CLIPPY : undefined);
   // Let Cargo resolve run targets and enforce the lockfile before loading rustc.
-  const needsBuild = task?.command !== 'run' && !dependencyEdit && !treeArgs && !updateArgs
+  const needsBuild = task?.command !== 'run' && !dependencyEdit && !treeArgs && !registryCommand
     && options[0] !== '--help' && options[0] !== '-h';
   const [cargoModule, preloaded] = await Promise.all([
     loadModule('cargo.wasm.gz'), needsBuild ? loadCompiler() : undefined,
@@ -520,8 +520,8 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     return { code, stdout: stdout?.take() };
   };
 
-  if (options[0] === '--help' || options[0] === '-h' || (treeArgs ?? updateArgs)?.some(arg => arg === '--help' || arg === '-h')) {
-    const subcommand = task?.command ?? (treeArgs ? 'tree' : updateArgs ? 'update' : checkOnly ? 'check' : 'build');
+  if (options[0] === '--help' || options[0] === '-h' || (treeArgs ?? registryCommand?.args)?.some(arg => arg === '--help' || arg === '-h')) {
+    const subcommand = task?.command ?? registryCommand?.name ?? (treeArgs ? 'tree' : checkOnly ? 'check' : 'build');
     return cargo([subcommand, '--help'], bytes => output.write(bytes));
   }
   const metadata = await cargo(['metadata', '--no-deps', '--format-version', '1']);
@@ -534,9 +534,10 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     const bytes = lookup(root, lockPath)?.data;
     if (bytes) onLockfile?.(lockPath.slice(PROJECT.length + 1), bytes);
   }
-  if (updateArgs) {
-    const result = await cargo(['update', ...updateArgs], bytes => output.write(bytes));
-    if (!result.code && !updateArgs.includes('--dry-run')) saveLockfile();
+  if (registryCommand) {
+    const { name, args } = registryCommand;
+    const result = await cargo([name, ...args], bytes => output.write(bytes));
+    if (!result.code && !args.includes('--dry-run')) saveLockfile();
     return { code: result.code };
   }
   if (treeArgs) {

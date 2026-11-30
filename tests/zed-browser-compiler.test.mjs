@@ -691,6 +691,17 @@ test('Cargo checks, unpacks, and compiles direct and transitive sparse registry 
     'src/main.rs': 'fn main() { println!("crate answer: {}", shared::answer()); }',
   };
   const options = { command: 'browser-rust', script: 'src/main.rs', registry, files };
+  const fetchJob = { ...options, target: 'cargo-fetch' };
+  const stale = await run({ ...fetchJob, programArgs: ['--locked'] });
+  assert.equal(stale.code, 101, stale.output);
+  assert.equal(stale.lockfile, undefined);
+  const fetched = await run(fetchJob);
+  assert.equal(fetched.code, 0, fetched.output);
+  assert.ok(fetched.fetched.has('qatesource-0.1.0.crate'));
+  assert.ok(fetched.fetched.has('qateshared-0.1.0.crate'));
+  assert.ok(!fetched.fetched.has('rustc.wasm.gz'));
+  assert.ok(!fetched.ranProgram);
+  assert.equal(fetched.lockfile.path, 'Cargo.lock');
   const cargo = await run(options);
   assert.equal(cargo.code, 0, cargo.output);
   assert.match(cargo.output, /crate answer: 42/);
