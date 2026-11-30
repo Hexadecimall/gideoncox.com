@@ -1,4 +1,4 @@
-import { BrowserLanguageServer } from './browser-language-server.js?v=snapshot-size-1';
+import { BrowserLanguageServer } from './browser-language-server.js?v=project-snapshot-2';
 
 import { SYSROOT } from '../../../editor/runtime/rust/standard-library.js';
 import { analysisBytes, isCargoInput, restoreRegistries } from '../../../editor/runtime/rust/registry-cache.js?v=cargo-features-1';

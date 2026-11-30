@@ -148,13 +148,18 @@ test('Browser Ark runs a saved Python script with exact arguments, stdin, and sh
   ]);
   const editor = {
     async terminal_project_fs(_root, operation, args) {
-      assert.equal(operation, 'metadata');
       const [path] = JSON.parse(args);
+      if (operation === 'list') {
+        if (path === root) return JSON.stringify([root + '/project', 'd']);
+        if (path === root + '/project') return JSON.stringify([cwd, 'd', script, 'f', helper, 'f']);
+        assert.equal(path, cwd);
+        return '[]';
+      }
+      assert.equal(operation, 'metadata');
       if (files.has(path)) return JSON.stringify(['f', String(encode.encode(files.get(path)).length)]);
       assert.ok(cwd.startsWith(path));
       return '["d","0"]';
     },
-    async list_browser_paths() { return JSON.stringify([...files.keys()].map(path => ({ path }))); },
     async read_browser_file(path) {
       assert.ok(files.has(path), path);
       return encode.encode(files.get(path));

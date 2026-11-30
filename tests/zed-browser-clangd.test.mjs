@@ -58,22 +58,29 @@ test('a full snapshot stops traversing the selected folder', async t => {
   assert.equal(visited, 16);
 });
 
-test('browser workspaces use Zed file metadata before requesting bytes', async () => {
-  const root = '/home/web', reads = [];
-  const entries = [{ path: root + '/big.h', size: 8 * 1024 * 1024 }, { path: root + '/keep.h', size: 3 }];
+test('browser snapshots visit only project source directories and check metadata before reading', async () => {
+  const root = '/home/web/example', reads = [], visited = [];
+  const header = root + '/include/keep.h', big = root + '/big.h';
   const zed = {
-    list_browser_paths: async () => JSON.stringify(entries.map(({ path }) => ({ path, isDirectory: false }))),
     async terminal_project_fs(cwd, operation, args) {
       assert.equal(cwd, root);
-      assert.equal(operation, 'metadata');
       const [path] = JSON.parse(args);
-      return JSON.stringify(['f', String(entries.find(file => file.path === path).size)]);
+      if (operation === 'list') {
+        visited.push(path);
+        if (path === root) return JSON.stringify([root + '/target', 'd', root + '/.git', 'd',
+          root + '/include', 'd', big, 'f']);
+        assert.equal(path, root + '/include');
+        return JSON.stringify([header, 'f']);
+      }
+      assert.equal(operation, 'metadata');
+      return JSON.stringify(['f', String(path === big ? 8 * 1024 * 1024 : 3)]);
     },
     async read_browser_file(path) { reads.push(path); return Uint8Array.of(1, 2, 3); },
   };
   const files = await projectFiles(zed, root, () => true);
-  assert.deepEqual(files.map(([path]) => path), ['/home/web/keep.h']);
-  assert.deepEqual(reads, ['/home/web/keep.h']);
+  assert.deepEqual(files.map(([path]) => path), [header]);
+  assert.deepEqual(visited, [root, root + '/include']);
+  assert.deepEqual(reads, [header]);
 });
 
 test('the shipped clangd instantiates with a 144 MiB heap under a 192 MiB reservation limit', async t => {

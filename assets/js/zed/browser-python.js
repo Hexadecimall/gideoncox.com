@@ -1,5 +1,5 @@
 import { isBrowserProject } from './paths.js?v=local-folders-1';
-import { isLanguageProject, projectFiles, readLanguageFile } from './browser-language-server.js?v=snapshot-size-1';
+import { isLanguageProject, projectFiles, readLanguageFile } from './browser-language-server.js?v=project-snapshot-2';
 import { joinBytes, LspFrames, lspFrame } from './lsp-stream.js';
 import { applyDocumentChanges, documentReplacement, formatPython } from './python-format.js?v=2';
 

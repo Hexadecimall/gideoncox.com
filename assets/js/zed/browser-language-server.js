@@ -71,6 +71,30 @@ export async function readLanguageFile(zed, root, path) {
   return readSnapshotBytes(await projectFileInfo(zed, folders?.rootFor(path) ? folders : undefined, root, { path }));
 }
 
+async function* browserProjectEntries(zed, root, include, running) {
+  if (!zed.terminal_project_fs) {
+    for (const entry of JSON.parse(await zed.list_browser_paths())) {
+      if (!running()) return;
+      if (!entry.isDirectory && include(entry.path)) yield entry;
+    }
+    return;
+  }
+
+  async function* walk(directory) {
+    const entries = JSON.parse(await zed.terminal_project_fs(root, 'list', JSON.stringify([directory, '1'])));
+    for (let i = 0; i < entries.length; i += 2) {
+      if (!running()) return;
+      const path = entries[i];
+      if (entries[i + 1] === 'd') {
+        if (projectPath(path, root)) yield* walk(path);
+      } else if (include(path)) {
+        yield { path };
+      }
+    }
+  }
+  yield* walk(root);
+}
+
 export async function projectFiles(zed, root, include, running = () => true, reservedBytes = 0) {
   const accepts = path => projectPath(path, root) && include(path);
   const folders = globalThis.zedLocalFolders;
@@ -86,8 +110,7 @@ export async function projectFiles(zed, root, include, running = () => true, res
   if (!running() || reservedBytes >= MAX_PROJECT) return [];
   const entries = local
     ? folders.fileHandles(root, accepts, MAX_PROJECT_FILES, running)
-    : JSON.parse(await zed.list_browser_paths()).filter(entry => !entry.isDirectory && accepts(entry.path))
-      .slice(0, MAX_PROJECT_FILES);
+    : browserProjectEntries(zed, root, accepts, running);
   const files = [];
   let remaining = MAX_PROJECT - reservedBytes;
   const read = async file => {
@@ -119,14 +142,17 @@ export async function projectFiles(zed, root, include, running = () => true, res
     }
   }
   let batch = [];
+  let count = 0;
   for await (const entry of entries) {
     if (!running()) break;
     batch.push(entry);
+    count++;
     if (batch.length === READ_BATCH) {
       await readBatch(batch);
       batch = [];
       if (!remaining || !running()) break;
     }
+    if (count === MAX_PROJECT_FILES) break;
   }
   if (remaining && running() && batch.length) await readBatch(batch);
   return files;
