@@ -131,8 +131,14 @@ in Cargo.toml. Use `cargo update -p itoa --precise 1.0.15` to select a
 version, or `cargo update --dry-run` to preview changes.
 Use `cargo metadata --format-version 1` to inspect package IDs, target paths,
 enabled features, and the resolved dependency graph. Use `--no-deps` for
-workspace packages only, or `--manifest-path path/to/Cargo.toml` to select
-a manifest elsewhere in the open project. Local paths match the editor.
+workspace packages only. Local paths match the editor.
+
+From anywhere in the open project, select a manifest with
+`cargo build --manifest-path crates/app/Cargo.toml`. The same option works with
+run, test, check, Clippy, and dependency commands. For example,
+`cargo add --manifest-path crates/app/Cargo.toml --path libs/widget` adds the
+library relative to the terminal directory. Programs launched with `cargo run`
+keep that directory and receive arguments following `--`.
 
 Run `cargo tree` to see the dependency graph for the browser's WASI target.
 Cargo's default tree uses the version and target information recorded from the

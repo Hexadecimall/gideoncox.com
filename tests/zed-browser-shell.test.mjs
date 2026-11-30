@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Shell } from '../assets/js/terminal/shell.js';
+import { selectCargoManifest } from '../editor/runtime/compiler/cargo-dependencies.js';
 import { BrowserRunBridge } from '../assets/js/zed/browser-run.js';
 import { BrowserShellBridge } from '../assets/js/zed/browser-shell.js';
 import { BrowserTerminalProject } from '../assets/js/zed/terminal-project.js';
@@ -37,6 +38,30 @@ test('terminal routing keeps the browser shell, WASI tasks, and Ark PTY distinct
   assert.equal(await transport.read('browser-shell:1'), 'Browser Ark');
   assert.equal(await transport.read('task'), 'WASI task');
   assert.equal(await transport.read('host'), 'native Ark');
+});
+
+test('Cargo resolves an explicit manifest without consuming program or test arguments', () => {
+  const root = '/home/web', cwd = root + '/tasks';
+  const select = (action, ...args) => selectCargoManifest(action, args, root, cwd);
+  const path = '../rust project/Cargo.toml';
+  const script = root + '/rust project/Cargo.toml';
+  const appArgs = ['--manifest-path', 'app argument'];
+  assert.deepEqual(select('run', '--bin', 'demo', '-m', path, '--', ...appArgs), {
+    script, programArgs: ['--bin', 'demo', '--', ...appArgs],
+  });
+  assert.deepEqual(select('run', '-vp', 'example', '--manifest-path=' + path, 'start', ...appArgs), {
+    script, programArgs: ['-vp', 'example', 'start', ...appArgs],
+  });
+  assert.deepEqual(select('run', 'start', ...appArgs), { script: undefined, programArgs: ['start', ...appArgs] });
+  assert.deepEqual(select('test', 'my_test', '-m' + path, '--', ...appArgs), {
+    script, programArgs: ['my_test', '--', ...appArgs],
+  });
+  assert.deepEqual(select('add', '--path', '../lib', '--manifest-path', path), {
+    script, programArgs: ['--path', '../lib'],
+  });
+  assert.throws(() => select('check', '--manifest-path'), /Expected a path/);
+  assert.throws(() => select('build', '-m', path, '--manifest-path=' + path), /once/);
+  assert.throws(() => select('add', '-m', '../../Cargo.toml'), /outside/);
 });
 
 test('Browser Ark runs the WASM shell with line editing, quoted text, pipes, and exit status', async t => {

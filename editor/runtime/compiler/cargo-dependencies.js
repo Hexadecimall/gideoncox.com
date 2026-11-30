@@ -12,6 +12,44 @@ export function resolveCargoPath(value, root, cwd) {
   return absolute;
 }
 
+export class CargoManifestError extends Error {
+  exitCode = 101;
+}
+
+// Cargo run forwards everything after its first positional argument to the binary.
+const runValueOptions = new Set(['--package', '--bin', '--example', '--features', '--jobs',
+  '--profile', '--target', '--target-dir', '--message-format', '--color', '--config', '--lockfile-path']);
+
+export function selectCargoManifest(action, args, root, cwd) {
+  let script;
+  const programArgs = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--' || (action === 'run' && (arg === '-' || !arg.startsWith('-')))) {
+      programArgs.push(...args.slice(i));
+      break;
+    }
+    const short = /^-([vqr]*)m(.*)$/.exec(arg);
+    if (arg === '--manifest-path' || arg.startsWith('--manifest-path=') || short) {
+      if (script) throw new Error('Specify --manifest-path once.');
+      const separate = arg === '--manifest-path' || short?.[2] === '';
+      const inline = short ? short[2].replace(/^=/, '') : arg.slice('--manifest-path='.length);
+      const value = separate ? args[++i] : inline;
+      if (!value || (separate && value.startsWith('-'))) throw new Error('Expected a path after --manifest-path.');
+      script = resolveCargoPath(value, root, cwd);
+      if (!script.endsWith('/Cargo.toml')) throw new CargoManifestError('Choose a Cargo.toml inside the open project.');
+      if (short?.[1]) programArgs.push('-' + short[1]);
+      continue;
+    }
+    programArgs.push(arg);
+    if (action === 'run' && (runValueOptions.has(arg) || /^-[vqr]*[pFjZ]$/.test(arg))
+      && args[i + 1] !== undefined && !args[i + 1].startsWith('-')) {
+      programArgs.push(args[++i]);
+    }
+  }
+  return { script, programArgs };
+}
+
 const sharedFlags = new Set(['--dev', '--build']);
 const addFlags = new Set(['--optional', '--no-optional', '--default-features', '--no-default-features']);
 const addValues = new Set(['--path', '--rename', '--features', '-F']);

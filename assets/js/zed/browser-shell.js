@@ -184,20 +184,12 @@ class BrowserShellProcess {
 
   async openCargo({ action, programArgs }) {
     const { root } = this.mount;
-    if (action === 'metadata') {
-      const options = programArgs.filter(arg => arg === '--manifest-path' || arg.startsWith('--manifest-path='));
-      if (options.length > 1) throw new Error('Specify --manifest-path once.');
-      if (options.length) {
-        const index = programArgs.indexOf(options[0]);
-        const separate = options[0] === '--manifest-path';
-        const value = separate ? programArgs[index + 1] : options[0].slice('--manifest-path='.length);
-        if (!value) throw new Error('Expected a path after --manifest-path.');
-        const { resolveCargoPath } = await import('../../../editor/runtime/compiler/cargo-dependencies.js?v=metadata-1');
-        const script = resolveCargoPath(value, root, this.cwd);
-        if (!script.endsWith('/Cargo.toml')) throw new Error('Choose a Cargo.toml inside the open project.');
-        const args = [...programArgs.slice(0, index), ...programArgs.slice(index + (separate ? 2 : 1))];
-        return this.browser.openCargo({ root, cwd: this.cwd, script, action, programArgs: args });
-      }
+    const { selectCargoManifest, CargoManifestError } = await import('../../../editor/runtime/compiler/cargo-dependencies.js?v=manifest-1');
+    const selected = selectCargoManifest(action, programArgs, root, this.cwd);
+    if (selected.script) {
+      const [kind] = await this.project.fs(root, 'metadata', [selected.script]);
+      if (kind !== 'f') throw new CargoManifestError(`Cargo manifest does not exist: ${selected.script}`);
+      return this.browser.openCargo({ root, cwd: this.cwd, action, ...selected });
     }
     let directory = this.cwd;
     while (directory === root || directory.startsWith(root + '/')) {
@@ -209,7 +201,7 @@ class BrowserShellProcess {
       if (directory === root) break;
       directory = directory.slice(0, directory.lastIndexOf('/'));
     }
-    throw new Error('Could not find Cargo.toml in this directory or its parents.');
+    throw new CargoManifestError('Could not find Cargo.toml in this directory or its parents.');
   }
 
   async runTask(open) {
@@ -235,7 +227,7 @@ class BrowserShellProcess {
     } catch (error) {
       if (!this.cancelled && this.exitCode === null) {
         this.append(lineEndings(`${error.message}\n`));
-        code = 1;
+        code = error.exitCode ?? 1;
       }
     } finally {
       if (id) await this.browser.close(id);
