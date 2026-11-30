@@ -52,14 +52,19 @@ function result(request) {
   });
 }
 
+export function analysisBytes({ libraries, links }) {
+  const linksBytes = encoder.encode(JSON.stringify(links)).byteLength;
+  return libraries.reduce((total, lib) =>
+    total + lib.files.reduce((sum, [, bytes]) => sum + bytes.byteLength, 0), linksBytes);
+}
+
 export async function saveRegistry(root, files, resolvedLock, { workspace, registry, manifests }) {
   if (!globalThis.indexedDB || !resolvedLock || !registry) return;
   const { compilerManifest } = await import('../compiler/manifest.js');
   const base = root + workspace.slice('/workspace'.length);
   const external = manifests.map(relative => root + '/' + relative).filter(path => !path.startsWith(base + '/')).sort();
   const fingerprint = await cargoFingerprint(root, files, resolvedLock, await compilerManifest(), base, external);
-  const size = registry.libraries.reduce((total, lib) =>
-    total + lib.files.reduce((sum, [, bytes]) => sum + bytes.byteLength, 0), 0);
+  const size = analysisBytes(registry);
   const db = await openDatabase();
   try {
     await new Promise((resolve, reject) => {
@@ -70,7 +75,7 @@ export async function saveRegistry(root, files, resolvedLock, { workspace, regis
       const key = [root, workspace, fingerprint, external];
       const previous = IDBKeyRange.bound([root, workspace], [root, workspace, []]);
       store.delete(previous);
-      if (!registry.libraries.length) return;
+      if (!registry.links.length && !registry.libraries.length) return;
       store.put({ saved: Date.now(), size, registry }, key);
       // Bound disk use across workspaces without reading any crate sources.
       let bytes = 0;

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
+import { browserRustProject } from '../editor/runtime/rust/project.js';
 import { WorkerHost } from './fixtures/zed-worker-host.mjs';
 
 const worker = new URL('../editor/runtime/compiler/worker.js', import.meta.url);
@@ -586,7 +587,7 @@ test('Cargo adds and removes a renamed local dev dependency from a package subdi
     'Cargo.toml': '[workspace]\nmembers=["app", "local crates/widget"]\nresolver="2"\n',
     'app/Cargo.toml': '[package]\nname="app"\nversion="0.1.0"\nedition="2021"\n',
     'app/src/lib.rs': '#[test]\nfn feature_enabled() { assert_eq!(tool::answer(), 42); }',
-    'local crates/widget/Cargo.toml': '[package]\nname="widget"\nversion="0.1.0"\nedition="2021"\n[features]\nanswer=[]\n',
+    'local crates/widget/Cargo.toml': '[package]\nname="widget"\nversion="0.1.0"\nedition="2021"\n[features]\ndefault=["legacy"]\nlegacy=[]\nanswer=["nested"]\nnested=[]\n',
     'local crates/widget/src/lib.rs': '#[cfg(feature="answer")] pub fn answer() -> usize { 42 }',
   };
   const job = { command: 'browser-rust', script: 'app/Cargo.toml', files, cargoDirectory: cwd + '/app/src' };
@@ -605,6 +606,10 @@ test('Cargo adds and removes a renamed local dev dependency from a package subdi
   const tests = await run({ ...job, target: 'cargo-test' });
   assert.equal(tests.code, 0, tests.output);
   assert.match(tests.output, /feature_enabled \.\.\. ok/);
+  const entries = new Map(Object.entries(files).map(([path, text]) => [cwd + '/' + path, encoder.encode(text)]));
+  const { crates } = browserRustProject(entries, cwd, new Map(), [{ ...tests.buildOutput.registry, root: cwd }]);
+  const widget = crates.find(crate => crate.display_name === 'widget');
+  assert.deepEqual(widget.cfg.toSorted(), ['feature="answer"', 'feature="nested"']);
   const remove = await run({ ...job, target: 'cargo-remove', programArgs: ['--dev', 'tool'] });
   assert.equal(remove.code, 0, remove.output);
   assert.equal(remove.fetched.has('rustc.wasm.gz'), false);

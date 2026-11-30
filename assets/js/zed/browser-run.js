@@ -9,7 +9,7 @@ const PROGRAMS = new Map([
   ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=clang-project-options-1',
     targets: CLANG_TARGETS }],
   ['browser-zig', { label: 'Zig', worker: '/editor/runtime/compiler/worker.js?v=6', targets: ['wasi'] }],
-  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-lazy-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test'] }],
+  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-features-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test'] }],
 ]);
 const SESSION_PREFIX = 'browser-run:';
 const MAX_FILE = 2 * 1024 * 1024;

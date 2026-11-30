@@ -59,10 +59,13 @@ export class CargoAnalysis {
         cfg: this.invocations.get(source).cfg, files });
       for (const path of item.filenames) filenames.set(path, source);
     }
-    for (const { target: { src_path: source } } of artifacts) {
+    for (const { target: { src_path: source }, features } of artifacts) {
       const deps = this.invocations.get(source).deps.filter(([, file]) => filenames.has(file))
         .map(([name, file]) => [name, filenames.get(file)]);
-      if (deps.length) links.push({ source, deps });
+      if (source.startsWith('/workspace/') && Array.isArray(features)) {
+        // Cargo's resolved features include forwarding, renames and disabled defaults.
+        links.push({ source, deps, features });
+      } else if (deps.length) links.push({ source, deps });
     }
     return { libraries, links };
   }

@@ -1,6 +1,6 @@
 import { Directory, Fd, File, OpenFile, PreopenDirectory, ConsoleStdout } from './wasi/index.js';
 import { WASIFarm, wait_async_polyfill } from './wasi-threads.js';
-import { browserRustProject, SYSROOT } from './project.js?v=cargo-tests-1';
+import { browserRustProject, SYSROOT } from './project.js?v=cargo-features-1';
 import { allocateRustMemory } from './shared-memory.js?v=1';
 import { TOOLCHAIN } from './standard-library.js';
 import { LspFrames, applyDocumentChanges, documentReplacement, lspFrame } from '/assets/js/zed/lsp-stream.js?v=document-edits-1';

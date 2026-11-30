@@ -1,7 +1,7 @@
 import { BrowserLanguageServer } from './browser-language-server.js?v=shared-analyzer-1';
 
 import { SYSROOT } from '../../../editor/runtime/rust/standard-library.js';
-import { isCargoInput, restoreRegistries } from '../../../editor/runtime/rust/registry-cache.js?v=1';
+import { analysisBytes, isCargoInput, restoreRegistries } from '../../../editor/runtime/rust/registry-cache.js?v=cargo-features-1';
 
 const MAX_GENERATED_BYTES = 8 * 1024 * 1024;
 const MAX_BUILD_PACKAGES = 32;
@@ -21,7 +21,7 @@ function loadRustRuntime(signal) {
 }
 
 export class BrowserRust extends BrowserLanguageServer {
-  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=cargo-tests-1', { type: 'module' }),
+  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=cargo-features-1', { type: 'module' }),
     checkOnSave, loadRuntime = loadRustRuntime) {
     super(zed, {
       command: 'rust-analyzer', makeWorker,
@@ -140,10 +140,8 @@ export class BrowserRust extends BrowserLanguageServer {
   publishRegistry(root, workspace, registry) {
     const key = root + workspace.slice('/workspace'.length);
     this.registries.delete(key);
-    if (registry.libraries.length) {
-      const size = registry.libraries.reduce((sum, lib) =>
-        sum + lib.files.reduce((bytes, [, file]) => bytes + file.byteLength, 0), 0);
-      this.registries.set(key, { ...registry, root, size });
+    if (registry.links.length || registry.libraries.length) {
+      this.registries.set(key, { ...registry, root, size: analysisBytes(registry) });
     }
     const changed = [key];
     let total = [...this.registries.values()].reduce((sum, snapshot) => sum + snapshot.size, 0);

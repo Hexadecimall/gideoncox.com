@@ -5,7 +5,7 @@ import { MAX_TOOL_BYTES } from './cargo-imports.js?v=registry-1';
 import { CargoRegistry } from './cargo-registry.js?v=1';
 import { loadRustToolchain, RUST_ENV, runRustTool } from './rustc.js?v=worker-lifetime-1';
 
-import { CargoAnalysis } from './cargo-analysis.js?v=1';
+import { CargoAnalysis } from './cargo-analysis.js?v=cargo-features-1';
 
 const PROJECT = '/workspace';
 const BUILD = '/build';

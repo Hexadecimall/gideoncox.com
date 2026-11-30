@@ -162,6 +162,7 @@ function looseCrates(files, root) {
 }
 
 function linkRegistryCrates(crates, registries) {
+  const localCrates = new Map(crates.map(crate => [crate.root_module, crate]));
   for (const { root, libraries, links } of registries) {
     // Keep feature selections independent when two workspaces use the same release.
     const indices = new Map();
@@ -173,10 +174,14 @@ function linkRegistryCrates(crates, registries) {
         source: { include_dirs: [lib.base], exclude_dirs: [] },
       });
     }
-    for (const { source, deps } of links) {
+    for (const { source, deps, features } of links) {
       const local = source.startsWith('/workspace/') ? root + source.slice('/workspace'.length) : null;
-      const crate = local ? crates.find(crate => crate.root_module === local) : crates[indices.get(source)];
+      const crate = local ? localCrates.get(local) : crates[indices.get(source)];
       if (!crate) continue;
+      if (local && Array.isArray(features)) {
+        crate.cfg = [...crate.cfg.filter(cfg => !cfg.startsWith('feature="')),
+          ...features.map(feature => 'feature=' + JSON.stringify(feature))];
+      }
       for (const [name, path] of deps) {
         const index = indices.get(path);
         if (index !== undefined && !crate.deps.some(dep => dep.name === name)) crate.deps.push({ crate: index, name });
