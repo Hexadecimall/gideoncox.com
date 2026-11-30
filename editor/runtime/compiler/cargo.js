@@ -328,7 +328,7 @@ export async function checkRustFile(directory, source, output) {
   return { code: result.code, diagnostics };
 }
 
-export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, onLockfile } = {}) {
+export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, dependencyEdit, onLockfile } = {}) {
   const [cargoModule, compiler] = await Promise.all([
     loadModule('cargo.wasm.gz'), loadRustToolchain(clippy ? CLIPPY : undefined),
   ]);
@@ -386,6 +386,17 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   if (metadata.code) return { code: metadata.code };
   const project = messages(metadata.stdout).find(entry => Array.isArray(entry.packages));
   if (!project) throw new Error('Cargo did not return workspace metadata.');
+  if (dependencyEdit) {
+    const { action, crates } = dependencyEdit;
+    const result = await cargo([action, ...crates]);
+    if (result.code) return { code: result.code };
+    const lock = lookup(root, project.workspace_root + '/Cargo.lock')?.data;
+    return {
+      code: 0,
+      manifestBytes: lookup(root, path).data,
+      lockfile: lock && { path: (project.workspace_root + '/Cargo.lock').slice(PROJECT.length + 1), bytes: lock },
+    };
+  }
   const selected = buildOnly ? undefined : packageTarget(project, path, `${PROJECT}/${source}`, { check: clippy });
   const command = clippy ? ['check'] : selected?.kind === 'test' ? ['test', '--no-run'] : ['build'];
   const build = await cargo([

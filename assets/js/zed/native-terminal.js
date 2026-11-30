@@ -1,4 +1,4 @@
-import { BrowserShellBridge } from './browser-shell.js?v=python-argv-1';
+import { BrowserShellBridge } from './browser-shell.js?v=cargo-shell-1';
 import { BrowserTerminalProject } from './terminal-project.js?v=1';
 
 const ENDPOINT = 'http://127.0.0.1:8770';

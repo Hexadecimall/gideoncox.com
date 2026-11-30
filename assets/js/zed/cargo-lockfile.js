@@ -6,11 +6,20 @@ function sameBytes(first, second) {
 }
 
 // Cargo resolves against a snapshot. Only replace the version it actually read.
-export async function saveCargoLockfile(zed, root, { path, bytes, original }) {
+export function saveCargoLockfile(zed, root, update) {
+  return saveCargoFile(zed, root, update, 'Cargo.lock');
+}
+
+export function saveCargoManifest(zed, root, update) {
+  if (!(update.original instanceof Uint8Array)) throw new Error('Missing original Cargo manifest.');
+  return saveCargoFile(zed, root, update, 'Cargo.toml');
+}
+
+async function saveCargoFile(zed, root, { path, bytes, original }, filename) {
   const parts = typeof path === 'string' ? path.split('/') : [];
-  if (parts.pop() !== 'Cargo.lock' || parts.some(part =>
+  if (parts.pop() !== filename || parts.some(part =>
     !part || part === '.' || part === '..' || part === '.git' || /[\\\x00-\x1f]/.test(part))
-    || !(bytes instanceof Uint8Array)) throw new Error('Invalid workspace lockfile.');
+    || !(bytes instanceof Uint8Array)) throw new Error('Invalid workspace Cargo file.');
   const absolute = `${root}/${path}`;
   const manifest = [root, ...parts, 'Cargo.toml'].join('/');
   const save = async () => {

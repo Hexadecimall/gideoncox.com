@@ -86,6 +86,14 @@ Cargo target. **Run WebAssembly with Arguments** accepts Rust test filters and
 options such as `--exact`, `--ignored`, and `--nocapture`. The harness runs
 each test in a fresh WebAssembly instance and reports the suite's exit code.
 
+In Zed's browser terminal, `cargo add itoa@1` adds a public dependency and
+`cargo remove itoa` removes it. Both commands save the manifest and lockfile.
+For path dependencies or feature flags, edit `Cargo.toml` directly.
+Run `cargo build`, `cargo clippy`, or
+`cargo run -- "two words"` from a package directory or one of its subdirectories.
+The terminal uses the nearest manifest and sets `$?` to the task's exit code.
+Edit dependencies with **Run and Build → Open or Create Cargo.toml**.
+
 Standalone Rust files use rustc 1.83 and the matching WASI standard library.
 **Run and Build → Run Clippy** checks the active Rust file or its Cargo package.
 Clippy uses `.clippy.toml` or `clippy.toml` and honors `[lints.clippy]` in Cargo

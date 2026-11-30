@@ -2,7 +2,7 @@ import { LineBuffer } from '../terminal/line-buffer.js';
 import { joinBytes } from './lsp-stream.js';
 import { isBrowserProject } from './paths.js';
 
-const WORKER = '/editor/runtime/ark/worker.js?v=python-argv-1';
+const WORKER = '/editor/runtime/ark/worker.js?v=cargo-shell-1';
 const SESSION_PREFIX = 'browser-shell:';
 const LINE_LIMIT = 16_384;
 const encoder = new TextEncoder();
@@ -142,7 +142,7 @@ class BrowserShellProcess {
     if (this.interrupt) Atomics.store(this.interrupt, 0, 0);
     try {
       const result = await this.request('run', {
-        source, interrupt: this.interrupt?.buffer, browserPython: Boolean(this.browser && this.mount),
+        source, interrupt: this.interrupt?.buffer, browserTasks: Boolean(this.browser && this.mount),
       });
       if (result.incomplete && !this.cancelled) {
         this.continuation = source + '\n';
@@ -155,8 +155,10 @@ class BrowserShellProcess {
       this.draft = '';
       if (result.incomplete) return;
       this.cwd = result.cwd;
-      if (result.python) {
-        await this.runPython(result.python);
+      if (result.python || result.cargo) {
+        await this.runTask(() => result.cargo
+          ? this.openCargo(result.cargo)
+          : this.browser.openPythonScript({ root: this.mount.root, cwd: this.cwd, ...result.python }));
         return;
       }
       for (const action of result.actions) {
@@ -179,13 +181,26 @@ class BrowserShellProcess {
     }
   }
 
-  async runPython(command) {
+  async openCargo({ action, programArgs, crates }) {
+    const { root } = this.mount;
+    let directory = this.cwd;
+    while (directory === root || directory.startsWith(root + '/')) {
+      const script = directory + '/Cargo.toml';
+      const [kind] = await this.project.fs(root, 'metadata', [script]);
+      if (kind === 'f') {
+        return this.browser.openCargo({ root, cwd: this.cwd, script, action, programArgs, crates });
+      }
+      if (directory === root) break;
+      directory = directory.slice(0, directory.lastIndexOf('/'));
+    }
+    throw new Error('Could not find Cargo.toml in this directory or its parents.');
+  }
+
+  async runTask(open) {
     let code = 130;
     let id;
     try {
-      if (!this.cancelled) id = await this.browser.openPythonScript({
-        root: this.mount.root, cwd: this.cwd, ...command,
-      });
+      if (!this.cancelled) id = await open();
       if (id && !this.cancelled && this.exitCode === null) {
         this.task = id;
         while (this.exitCode === null) {
@@ -220,7 +235,7 @@ class BrowserShellProcess {
     if (/["'\\]/.test(token)) return;
     const start = text.length - token.length;
     const matches = await this.request('complete', {
-      prefix: token, command: start === 0, browserPython: Boolean(this.browser && this.mount),
+      prefix: token, command: start === 0, browserTasks: Boolean(this.browser && this.mount),
     });
     if (this.line.text !== text) return;
     if (matches.length === 1) this.line.replace(text.slice(0, start) + matches[0].replace(/([\s'"\\$;|&()<>])/g, '\\$1'));

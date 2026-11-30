@@ -1,4 +1,4 @@
-import { ConsoleStdout, File, OpenFile, PreopenDirectory, wasi as errno } from '../rust/wasi/index.js';
+import { ConsoleStdout, Directory, File, OpenFile, PreopenDirectory, wasi as errno } from '../rust/wasi/index.js';
 import WASI from '../rust/wasi/wasi.js?v=utf8-argv-1';
 import { TerminalOutput, TerminalStdin, writeFile } from '../terminal-wasi.js';
 import { loadArchive, loadModule } from './assets.js';
@@ -243,7 +243,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=libtest-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-shell-1');
   const manifest = findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -261,6 +261,17 @@ async function rustBuild(job, settings, output) {
       } catch { /* Cargo and the running language server still work without persistent storage. */ }
     }
     return result;
+  }
+  if (job.target === 'cargo-add' || job.target === 'cargo-remove') {
+    if (!manifest || !job.crates?.length) throw new Error('Choose a Cargo package and at least one crate.');
+    const action = job.target === 'cargo-add' ? 'add' : 'remove';
+    const original = name => job.files.find(([path]) => path === job.cwd + '/' + name)?.[1];
+    const { code, manifestBytes, lockfile } = await buildCargo({ dependencyEdit: { action, crates: job.crates } });
+    if (code === 0) postMessage({
+      cargoManifest: { path: manifest, bytes: manifestBytes, original: original(manifest) },
+      lockfile: lockfile && { ...lockfile, original: original(lockfile.path) },
+    });
+    return { code };
   }
   if (job.target === 'clippy') {
     print(output, `Checking ${manifest ?? source} with Clippy`);
@@ -282,6 +293,16 @@ async function rustBuild(job, settings, output) {
     if (code) return { code };
     postMessage({ buildOutput });
     if (buildOnly) return { code };
+    if (job.cargoDirectory) {
+      const invocation = new PreopenDirectory('.', new Map());
+      const segments = job.cargoDirectory === job.cwd ? [] : relative(job.cwd, job.cargoDirectory).split('/');
+      let directory = project.dir;
+      for (const segment of segments) directory = directory?.contents.get(segment);
+      invocation.dir = directory ?? new Directory(new Map()); // Empty directories have no snapshot entries.
+      const workspace = new PreopenDirectory('/workspace', new Map());
+      workspace.dir = project.dir;
+      return runProgram(binary, executable, settings.args, invocation, output, job.stdin, () => [invocation, workspace]);
+    }
     return runProgram(binary, executable, settings.args ?? [], project, output, job.stdin, testMounts);
   }
   if (job.target === 'cargo-build') throw new Error('No Cargo.toml in this file’s project.');
@@ -302,7 +323,7 @@ self.addEventListener('message', async ({ data: job }) => {
   }
   const output = new TerminalOutput();
   try {
-    const settings = job.target === 'clippy' || job.target === 'cargo-build' ? {} : readSettings(job);
+    const settings = job.target === 'clippy' || job.target?.startsWith('cargo-') ? {} : readSettings(job);
     const build = BROWSER_COMPILERS.get(job.command);
     if (!build) throw new Error('Unsupported browser compiler.');
     const result = await build(job, settings, output);

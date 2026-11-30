@@ -1,4 +1,4 @@
-import { saveCargoLockfile } from './cargo-lockfile.js?v=1';
+import { saveCargoLockfile, saveCargoManifest } from './cargo-lockfile.js?v=2';
 import { createStdin } from '../../../editor/runtime/python/stdin.js';
 import { BUILD_CONFIG, CLANG_TARGETS, parseBuildConfig, clangLibraryPaths } from '../../../editor/runtime/compiler/build-settings.js?v=1';
 import { MAX_PROJECT, isLanguageProject, projectFiles, readProjectFile } from './browser-language-server.js?v=project-libs-1';
@@ -9,7 +9,7 @@ const PROGRAMS = new Map([
   ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=clang-project-options-1',
     targets: CLANG_TARGETS }],
   ['browser-zig', { label: 'Zig', worker: '/editor/runtime/compiler/worker.js?v=6', targets: ['wasi'] }],
-  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=libtest-1', targets: ['wasi', 'clippy', 'cargo-build'] }],
+  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-shell-1', targets: ['wasi', 'clippy', 'cargo-build'] }],
 ]);
 const SESSION_PREFIX = 'browser-run:';
 const MAX_FILE = 2 * 1024 * 1024;
@@ -53,7 +53,7 @@ async function readProject(zed, { cwd: root, script, source, command, target }, 
 
 /** Binary terminal transport backed by a sandboxed WASI worker. */
 class BrowserTaskProcess {
-  constructor(worker, label, onArtifact, onBuild, retainWorker, onLockfile) {
+  constructor(worker, label, onArtifact, onBuild, retainWorker, onLockfile, onManifest) {
     this.worker = worker;
     this.stdin = createStdin();
     this.decoder = new TextDecoder();
@@ -67,8 +67,11 @@ class BrowserTaskProcess {
     worker.addEventListener('message', ({ data }) => {
       if (this.exitCode !== null) return;
       if (data.chunk instanceof Uint8Array) this.append(data.chunk);
+      else if (data.cargoManifest && onManifest) {
+        this.savingProjectFiles = onManifest(data.cargoManifest, data.lockfile).catch(error => this.fail(error.message));
+      }
       else if (data.cargoLockfile && onLockfile) {
-        this.savingLockfile = onLockfile(data.cargoLockfile).catch(error => {
+        this.savingProjectFiles = onLockfile(data.cargoLockfile).catch(error => {
           this.append(encoder.encode(`\r\nCould not save Cargo.lock: ${error.message ?? error}\r\n`));
         });
       }
@@ -79,7 +82,7 @@ class BrowserTaskProcess {
       }
       else if (typeof data.code === 'number') {
         const finish = () => this.finish(data.code, data.ranProgram ? 'Exit code' : 'Build exit code', true);
-        if (this.savingLockfile) this.savingLockfile.then(finish);
+        if (this.savingProjectFiles) this.savingProjectFiles.then(finish);
         else finish();
       }
       else if (typeof data.error === 'string') this.fail(data.error);
@@ -182,6 +185,15 @@ export class BrowserRunBridge {
     });
   }
 
+  async openCargo({ root, cwd, script, action, programArgs, crates }) {
+    const targets = { build: 'cargo-build', run: 'wasi', clippy: 'clippy', add: 'cargo-add', remove: 'cargo-remove' };
+    const source = await readProjectFile(this.zed, script);
+    return this.start({
+      root, cwd: root, script, source, command: 'browser-rust', target: targets[action],
+      programArgs, crates, cargoDirectory: cwd,
+    });
+  }
+
   takeClangWorker(path) {
     const idleWorker = this.idleClangWorker;
     if (!idleWorker) return this.makeWorker(path);
@@ -217,7 +229,7 @@ export class BrowserRunBridge {
     });
   }
 
-  async start({ root, cwd, script, scriptArgument, source, command, target, programArgs }) {
+  async start({ root, cwd, script, scriptArgument, source, command, target, programArgs, cargoDirectory, crates }) {
     if (programArgs?.some(arg => typeof arg !== 'string' || arg.includes('\0'))) {
       throw new Error('Program arguments must be strings without NUL characters.');
     }
@@ -241,6 +253,12 @@ export class BrowserRunBridge {
     const reusableClang = command === 'browser-cc';
     const worker = reusableClang ? this.takeClangWorker(program.worker) : this.makeWorker(program.worker);
     const retainWorker = reusableClang ? worker => this.retainClangWorker(worker) : undefined;
+    const saveLock = command === 'browser-rust' ? lock => saveCargoLockfile(this.zed, root, lock) : undefined;
+    const saveManifest = crates && (async (manifest, lock) => {
+      if (root + '/' + manifest.path !== script) throw new Error('Cargo returned an unexpected manifest.');
+      await saveCargoManifest(this.zed, root, manifest);
+      if (lock) await saveLock(lock);
+    });
     const process = new BrowserTaskProcess(worker, program.label, data => {
       if (target !== 'linux-x86_64' && target !== 'linux-x86_64-static') {
         throw new Error('Unexpected browser build artifact.');
@@ -256,7 +274,7 @@ export class BrowserRunBridge {
       finally { link.remove(); }
       setTimeout(() => URL.revokeObjectURL(url), 30_000);
       process.append(encoder.encode(`Built ${link.download}\r\n`));
-    }, onBuild, retainWorker, command === 'browser-rust' ? lock => saveCargoLockfile(this.zed, root, lock) : undefined);
+    }, onBuild, retainWorker, saveLock, saveManifest);
     if (command !== 'browser-python') this.compiling = id;
     this.sessions.set(id, process);
     process.append(encoder.encode(`Starting ${program.label}…\r\n`));
@@ -265,7 +283,7 @@ export class BrowserRunBridge {
       if (reusableClang) worker.postMessage({ type: 'prepare-clang', target });
       const files = await readProject(this.zed, { cwd: root, script, source, command, target }, running);
       if (running()) process.worker.postMessage({
-        cwd, script, scriptArgument, files, command, target, programArgs, stdin: process.stdin.buffer,
+        cwd, script, scriptArgument, files, command, target, programArgs, cargoDirectory, crates, stdin: process.stdin.buffer,
         reusableClang,
       });
     };

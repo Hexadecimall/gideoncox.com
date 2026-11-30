@@ -65,7 +65,7 @@ export class Shell {
     }
   }
   capture(source) { return this.isolated(() => this.execute(this.ark.parse(source)).out.replace(/\n+$/, '')); }
-  run(source, interrupt, browserPython = false) {
+  run(source, interrupt, browserTasks = false) {
     this.steps = 0;
     this.deadline = Date.now() + 4000;
     this.flow = null;
@@ -74,10 +74,23 @@ export class Shell {
       const tree = this.ark.parse(source);
       const node = tree?.children.length === 1 ? tree.children[0] : tree;
       const command = node?.words[0];
-      if (browserPython && node?.kind === 0 && !node.redirects.length && !node.background && !node.negate
-        && (command === 'python' || command === 'python3') && !this.aliases.has(command) && !this.functions.has(command)) {
+      if (browserTasks && node?.kind === 0 && !node.redirects.length && !node.background && !node.negate
+        && ['python', 'python3', 'cargo'].includes(command) && !this.aliases.has(command) && !this.functions.has(command)) {
         if (interrupt && Atomics.load(interrupt, 0)) throw new Interrupted();
         const args = this.expand(node.words.slice(1));
+        if (command === 'cargo') {
+          const [action, separator, ...programArgs] = args;
+          if ((action === 'add' || action === 'remove') && args.length > 1
+            && args.slice(1).every(spec => /^[a-zA-Z0-9_][a-zA-Z0-9_-]*(?:@[^\s]+)?$/.test(spec))) {
+            return { ...empty(), cwd: this.env.PWD, cargo: { action, crates: args.slice(1) } };
+          }
+          if ((action === 'build' || action === 'clippy') && args.length === 1
+            || action === 'run' && (args.length === 1 || separator === '--')) {
+            return { ...empty(), cwd: this.env.PWD, cargo: { action, programArgs } };
+          }
+          this.status = args.length && args[0] !== '--help' ? 2 : 0;
+          return { ...empty(this.status), out: 'Usage: cargo build | cargo run [-- args] | cargo clippy | cargo add crate[@version] | cargo remove crate\n', cwd: this.env.PWD };
+        }
         const endOfOptions = args[0] === '--';
         if (endOfOptions) args.shift();
         const [scriptArgument, ...programArgs] = args;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { saveCargoLockfile } from '../assets/js/zed/cargo-lockfile.js';
+import { saveCargoLockfile, saveCargoManifest } from '../assets/js/zed/cargo-lockfile.js';
 import { BrowserRunBridge } from '../assets/js/zed/browser-run.js';
 import { createStdin, makeStdinReader } from '../editor/runtime/python/stdin.js';
 
@@ -370,4 +370,22 @@ test('Cargo lockfile writes preserve changes made since the build snapshot', asy
   await assert.rejects(saveCargoLockfile(zed, root, changed), /changed during the build/);
   assert.equal(files.has(path), false);
   await assert.rejects(saveCargoLockfile(zed, root, { ...lock, path: '../Cargo.lock' }), /Invalid workspace/);
+});
+
+test('a Cargo dependency edit keeps a concurrently edited manifest', async () => {
+  const root = '/home/web/package';
+  const path = root + '/Cargo.toml';
+  const original = encode('[dependencies]\n');
+  let current = original;
+  const zed = {
+    list_browser_paths: async () => JSON.stringify([{ path }]),
+    read_browser_file: async () => current,
+    write_browser_file: async (_, bytes) => { current = bytes; },
+  };
+  const edit = { path: 'Cargo.toml', original, bytes: encode('[dependencies]\nitoa = "1"\n') };
+  await saveCargoManifest(zed, root, edit);
+  assert.deepEqual(current, edit.bytes);
+  current = encode('# concurrent edit\n');
+  await assert.rejects(saveCargoManifest(zed, root, edit), /changed during/);
+  assert.equal(decode(current), '# concurrent edit\n');
 });
