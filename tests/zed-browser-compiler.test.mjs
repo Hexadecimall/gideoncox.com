@@ -716,6 +716,14 @@ test('Cargo checks, unpacks, and compiles direct and transitive sparse registry 
     'src/main.rs': 'fn main() { println!("crate answer: {}", shared::answer()); }',
   };
   const options = { command: 'browser-rust', script: 'src/main.rs', registry, files };
+  const metadata = await run({ ...options, target: 'cargo-metadata', programArgs: ['--format-version', '1'] });
+  assert.equal(metadata.code, 0, metadata.output);
+  const graph = JSON.parse(metadata.output.split(/\r?\n/).find(line => line.startsWith('{')));
+  const sharedPackage = graph.packages.find(pkg => pkg.name === 'qateshared');
+  const sourcePackage = graph.packages.find(pkg => pkg.name === 'qatesource');
+  const sharedNode = graph.resolve.nodes.find(node => node.id === sharedPackage.id);
+  assert.ok(sharedNode.dependencies.includes(sourcePackage.id));
+  assert.equal(metadata.lockfile.path, 'Cargo.lock');
   const fetchJob = { ...options, target: 'cargo-fetch' };
   const stale = await run({ ...fetchJob, programArgs: ['--locked'] });
   assert.equal(stale.code, 101, stale.output);
@@ -792,6 +800,40 @@ test('cargo test selects workspace members and runs their unit and integration s
   assert.equal(custom.code, 0, custom.output);
   assert.match(custom.output, /custom harness passed/);
   assert.doesNotMatch(custom.output, /test unit_ok/);
+});
+
+test('cargo metadata resolves workspace targets and dependency IDs with editor paths', async () => {
+  const pkg = name => `[package]\nname="${name}"\nversion="0.1.0"\nedition="2021"\n`;
+  const files = {
+    'demo/Cargo.toml': '[workspace]\nmembers=["app","widget"]\nresolver="2"',
+    'demo/app/Cargo.toml': pkg('app') + '[dependencies]\nwidget={path="../widget",features=["fast"]}',
+    'demo/app/src/main.rs': 'fn main() {}',
+    'demo/widget/Cargo.toml': pkg('widget') + '[lib]\npath="entry.rs"\n[features]\nfast=[]\n[package.metadata]\nsample="/workspace"',
+    'demo/widget/entry.rs': '',
+  };
+  const job = { command: 'browser-rust', target: 'cargo-metadata', script: 'demo/app/Cargo.toml', files };
+  const query = (...args) => run({ ...job, programArgs: ['--format-version=1', ...args] });
+  const unpack = result => {
+    assert.equal(result.code, 0, result.output);
+    return JSON.parse(result.output.split(/\r?\n/).find(line => line.startsWith('{')));
+  };
+  const shallow = await query('--no-deps');
+  assert.equal(unpack(shallow).resolve, null);
+  assert.equal(shallow.lockfile, undefined);
+  assert.equal((await query('--locked')).code, 101);
+  const full = await query();
+  const graph = unpack(full);
+  assert.equal(graph.workspace_root, cwd + '/demo');
+  const widget = graph.packages.find(pkg => pkg.name === 'widget');
+  assert.equal(widget.targets[0].src_path, cwd + '/demo/widget/entry.rs');
+  assert.equal(widget.metadata.sample, '/workspace');
+  assert.ok(graph.workspace_members.includes(widget.id));
+  assert.ok(graph.resolve.nodes.find(node => node.id === widget.id).features.includes('fast'));
+  assert.ok(graph.resolve.nodes.some(node => node.deps.some(dep => dep.pkg === widget.id)));
+  assert.equal(full.lockfile.path, 'demo/Cargo.lock');
+  files['demo/Cargo.lock'] = full.lockfile.bytes;
+  unpack(await query('--locked'));
+  assert.equal((await query('--unknown-option')).code, 1);
 });
 
 test('Cargo edits the selected workspace member from another package directory', async () => {

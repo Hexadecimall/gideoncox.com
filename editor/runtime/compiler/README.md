@@ -129,6 +129,11 @@ Use `cargo fetch --locked` to require the versions already in Cargo.lock.
 Use `cargo update` to refresh the workspace lockfile within the version requirements
 in Cargo.toml. Use `cargo update -p itoa --precise 1.0.15` to select a
 version, or `cargo update --dry-run` to preview changes.
+Use `cargo metadata --format-version 1` to inspect package IDs, target paths,
+enabled features, and the resolved dependency graph. Use `--no-deps` for
+workspace packages only, or `--manifest-path path/to/Cargo.toml` to select
+a manifest elsewhere in the open project. Local paths match the editor.
+
 Run `cargo tree` to see the dependency graph for the browser's WASI target.
 Cargo's default tree uses the version and target information recorded from the
 shipped WASI rustc. Other target queries run rustc on demand. After updating

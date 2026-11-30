@@ -425,7 +425,10 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   if (task) writeFile(root, WASI_RUNNER, [], true);
   writeFile(root, CARGO, [], true);
   writeFile(root, RUSTC, [], true);
-  const path = `${PROJECT}/${manifest}`;
+  // Cargo emits package IDs and target paths directly from its filesystem.
+  // Mount the user's project under its Zed path for the public metadata query.
+  const metadataRoot = registryCommand?.name === 'metadata' ? registryCommand.root : undefined;
+  const path = `${metadataRoot ?? PROJECT}/${manifest}`;
   const registry = new CargoRegistry();
   const analysis = new CargoAnalysis();
   const diagnostics = [];
@@ -485,7 +488,8 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     const code = await runRustTool({
       wasmModule: cargoModule, args: [CARGO, subcommand, '--manifest-path', path, ...args],
       env: task ? [...CARGO_ENV, `CARGO_TARGET_WASM32_WASIP1_RUNNER=${WASI_RUNNER}`] : CARGO_ENV,
-      directories: [mount('.', directory), mount('/', root)], stdout: writeStdout ?? stdout.write,
+      directories: [mount('.', directory), ...(metadataRoot ? [mount(metadataRoot, directory)] : []), mount('/', root)],
+      stdout: writeStdout ?? stdout.write,
       stderr: stderr.write,
       spawn: async request => {
         try {
@@ -523,6 +527,21 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   if (options[0] === '--help' || options[0] === '-h' || (treeArgs ?? registryCommand?.args)?.some(arg => arg === '--help' || arg === '-h')) {
     const subcommand = task?.command ?? registryCommand?.name ?? (treeArgs ? 'tree' : checkOnly ? 'check' : 'build');
     return cargo([subcommand, '--help'], bytes => output.write(bytes));
+  }
+  if (metadataRoot) {
+    // Stream the graph directly. Registry workspaces can produce several megabytes of JSON.
+    const result = await cargo(['metadata', ...registryCommand.args], bytes => output.write(bytes));
+    if (!result.code && !registryCommand.args.includes('--no-deps')) {
+      const location = await cargo(['locate-project', '--workspace', '--message-format', 'plain']);
+      const workspaceManifest = DECODER.decode(location.stdout).trim();
+      if (!location.code && workspaceManifest.startsWith(metadataRoot + '/') && workspaceManifest.endsWith('/Cargo.toml')) {
+        const workspace = workspaceManifest.slice(metadataRoot.length + 1, -'Cargo.toml'.length);
+        const lock = workspace + 'Cargo.lock';
+        const bytes = lookup(directory, lock)?.data;
+        if (bytes) onLockfile?.(lock, bytes);
+      }
+    }
+    return { code: result.code };
   }
   const metadata = await cargo(['metadata', '--no-deps', '--format-version', '1']);
   if (metadata.code) return { code: metadata.code };

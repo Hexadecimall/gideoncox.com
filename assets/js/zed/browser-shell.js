@@ -2,7 +2,7 @@ import { LineBuffer } from '../terminal/line-buffer.js';
 import { joinBytes } from './lsp-stream.js';
 import { isBrowserProject } from './paths.js';
 
-const WORKER = '/editor/runtime/ark/worker.js?v=cargo-create-1';
+const WORKER = '/editor/runtime/ark/worker.js?v=cargo-metadata-1';
 const SESSION_PREFIX = 'browser-shell:';
 const LINE_LIMIT = 16_384;
 const encoder = new TextEncoder();
@@ -184,6 +184,21 @@ class BrowserShellProcess {
 
   async openCargo({ action, programArgs }) {
     const { root } = this.mount;
+    if (action === 'metadata') {
+      const options = programArgs.filter(arg => arg === '--manifest-path' || arg.startsWith('--manifest-path='));
+      if (options.length > 1) throw new Error('Specify --manifest-path once.');
+      if (options.length) {
+        const index = programArgs.indexOf(options[0]);
+        const separate = options[0] === '--manifest-path';
+        const value = separate ? programArgs[index + 1] : options[0].slice('--manifest-path='.length);
+        if (!value) throw new Error('Expected a path after --manifest-path.');
+        const { resolveCargoPath } = await import('../../../editor/runtime/compiler/cargo-dependencies.js?v=metadata-1');
+        const script = resolveCargoPath(value, root, this.cwd);
+        if (!script.endsWith('/Cargo.toml')) throw new Error('Choose a Cargo.toml inside the open project.');
+        const args = [...programArgs.slice(0, index), ...programArgs.slice(index + (separate ? 2 : 1))];
+        return this.browser.openCargo({ root, cwd: this.cwd, script, action, programArgs: args });
+      }
+    }
     let directory = this.cwd;
     while (directory === root || directory.startsWith(root + '/')) {
       const script = directory + '/Cargo.toml';
