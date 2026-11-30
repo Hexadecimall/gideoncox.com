@@ -1,5 +1,5 @@
 import { isBrowserProject } from './paths.js?v=local-folders-1';
-import { isLanguageProject, projectFiles, readProjectFile } from './browser-language-server.js?v=workspace-ready-1';
+import { isLanguageProject, projectFiles, readLanguageFile } from './browser-language-server.js?v=snapshot-size-1';
 import { joinBytes, LspFrames, lspFrame } from './lsp-stream.js';
 import { applyDocumentChanges, documentReplacement, formatPython } from './python-format.js?v=2';
 
@@ -7,7 +7,6 @@ const VENDOR = new URL('../../vendor/pyright/', import.meta.url);
 const VERSION = '1.1.299';
 const WORKER = `/editor/runtime/python/pyright-worker.js?v=${VERSION}-1`;
 const COMMAND = 'zed-browser-pyright';
-const MAX_FILE = 2 * 1024 * 1024;
 const MAX_OUTPUT = 24 * 1024 * 1024;
 const MAX_SESSIONS = 4;
 const textDecoder = new TextDecoder();
@@ -140,8 +139,8 @@ class PyrightProcess {
     if (!path || !path.startsWith(this.root + '/')) return;
     if (typeof text !== 'string') {
       try {
-        const bytes = await readProjectFile(this.zed, path);
-        if (bytes.byteLength > MAX_FILE) return;
+        const bytes = await readLanguageFile(this.zed, this.root, path);
+        if (!bytes) return;
         text = textDecoder.decode(bytes);
       } catch { return; }
     }

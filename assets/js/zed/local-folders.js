@@ -184,11 +184,16 @@ export class LocalFolders {
     }
   }
 
-  async read(path) {
-    const handle = await this.entry(path);
+  async openFile(path, handle) {
+    handle ??= await this.entry(path);
     if (handle?.kind !== 'file') throw new Error('File does not exist.');
     const file = await handle.getFile();
     this.rememberFile(path, file, true);
+    return file;
+  }
+
+  async read(path) {
+    const file = await this.openFile(path);
     if (file.size > MAX_FILE_BYTES) throw new Error('This file exceeds the 32 MB browser limit.');
     return new Uint8Array(await file.arrayBuffer());
   }
@@ -302,24 +307,30 @@ export class LocalFolders {
   }
 
   async listFiles(path, include, limit) {
+    const paths = [];
+    for await (const entry of this.fileHandles(path, include, limit)) paths.push(entry.path);
+    return paths;
+  }
+
+  async *fileHandles(path, include, limit, running = () => true) {
     const directory = await this.directory(this.parsed(path));
     const queue = [[path, directory]];
-    const files = [];
+    let count = 0;
     const skip = new Set(['.git', '.config', '.venv', '__pycache__', 'target', 'node_modules']);
     for (let index = 0; index < queue.length && index < limit; index++) {
       const [parent, handle] = queue[index];
       for await (const entry of handle.values()) {
+        if (!running()) return;
         if (!safePart(entry.name) || skip.has(entry.name)) continue;
         const name = `${parent}/${entry.name}`;
         if (entry.kind === 'directory') {
           if (queue.length < limit) queue.push([name, entry]);
         } else if (include(name)) {
-          files.push(name);
-          if (files.length === limit) return files;
+          yield { path: name, handle: entry };
+          if (++count === limit) return;
         }
       }
     }
-    return files;
   }
 
   async gitSnapshot(path, includeTree, { selectContents, selectFiles, configOnly = false } = {}) {

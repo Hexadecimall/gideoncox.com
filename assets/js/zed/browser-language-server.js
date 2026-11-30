@@ -46,6 +46,31 @@ export async function readProjectFile(zed, path) {
   return folders?.rootFor(path) ? folders.read(path) : zed.read_browser_file(path);
 }
 
+async function projectFileInfo(zed, folders, root, { path, handle, size }) {
+  if (folders) {
+    const file = await folders.openFile(path, handle);
+    return { path, size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()) };
+  }
+  if (size === undefined && zed.terminal_project_fs) {
+    const metadata = await zed.terminal_project_fs(root, 'metadata', JSON.stringify([path]));
+    const [kind, length] = JSON.parse(metadata);
+    if (kind !== 'f') return;
+    size = Number(length);
+  }
+  return { path, size, read: () => zed.read_browser_file(path) };
+}
+
+async function readSnapshotBytes(file) {
+  if (!file || file.size > MAX_FILE) return;
+  const bytes = await file.read();
+  if (bytes.byteLength <= MAX_FILE) return bytes;
+}
+
+export async function readLanguageFile(zed, root, path) {
+  const folders = globalThis.zedLocalFolders;
+  return readSnapshotBytes(await projectFileInfo(zed, folders?.rootFor(path) ? folders : undefined, root, { path }));
+}
+
 export async function projectFiles(zed, root, include, running = () => true, reservedBytes = 0) {
   const accepts = path => projectPath(path, root) && include(path);
   const folders = globalThis.zedLocalFolders;
@@ -59,25 +84,51 @@ export async function projectFiles(zed, root, include, running = () => true, res
     }
   }
   if (!running() || reservedBytes >= MAX_PROJECT) return [];
-  const paths = local
-    ? await folders.listFiles(root, accepts, MAX_PROJECT_FILES)
-    : JSON.parse(await zed.list_browser_paths())
-      .filter(entry => !entry.isDirectory && accepts(entry.path))
-      .map(entry => entry.path).slice(0, MAX_PROJECT_FILES);
+  const entries = local
+    ? folders.fileHandles(root, accepts, MAX_PROJECT_FILES, running)
+    : JSON.parse(await zed.list_browser_paths()).filter(entry => !entry.isDirectory && accepts(entry.path))
+      .slice(0, MAX_PROJECT_FILES);
   const files = [];
-  let total = reservedBytes;
-  for (let offset = 0; offset < paths.length && running(); offset += READ_BATCH) {
-    const batch = paths.slice(offset, offset + READ_BATCH);
-    const results = await Promise.allSettled(batch.map(path => readProjectFile(zed, path)));
-    for (const [index, result] of results.entries()) {
-      if (result.status === 'rejected') continue;
-      const bytes = result.value;
-      if (bytes.byteLength > MAX_FILE || total + bytes.byteLength > MAX_PROJECT) continue;
-      files.push([batch[index], bytes]);
-      total += bytes.byteLength;
+  let remaining = MAX_PROJECT - reservedBytes;
+  const read = async file => {
+    try {
+      const bytes = await readSnapshotBytes(file);
+      if (bytes) return [file.path, bytes];
+    } catch { /* Files can disappear or change while a snapshot is being taken. */ }
+  };
+  const append = entry => {
+    if (entry && entry[1].byteLength <= remaining) {
+      remaining -= entry[1].byteLength;
+      files.push(entry);
     }
-    if (total === MAX_PROJECT) break;
+  };
+  async function readBatch(entries) {
+    const results = await Promise.allSettled(entries.map(entry =>
+      projectFileInfo(zed, local ? folders : undefined, root, entry)));
+    const limit = Math.min(MAX_FILE, remaining);
+    const batch = results.map(result => result.value).filter(file => file && (file.size ?? 0) <= limit);
+    if (!running()) return;
+    if (batch.reduce((sum, file) => sum + (file.size ?? MAX_FILE), 0) <= remaining) {
+      (await Promise.all(batch.map(read))).forEach(append);
+    } else {
+      // Near the byte limit, preserve traversal order and leave room for smaller files.
+      for (const file of batch) {
+        if (!remaining || !running()) break;
+        if ((file.size ?? 0) <= remaining) append(await read(file));
+      }
+    }
   }
+  let batch = [];
+  for await (const entry of entries) {
+    if (!running()) break;
+    batch.push(entry);
+    if (batch.length === READ_BATCH) {
+      await readBatch(batch);
+      batch = [];
+      if (!remaining || !running()) break;
+    }
+  }
+  if (remaining && running() && batch.length) await readBatch(batch);
   return files;
 }
 
@@ -179,9 +230,9 @@ class BrowserLspProcess {
     if (!path) return;
     let bytes = null;
     if (!removed) {
-      try { bytes = typeof text === 'string' ? encoder.encode(text) : await readProjectFile(this.zed, path); }
+      try { bytes = typeof text === 'string' ? encoder.encode(text) : await readLanguageFile(this.zed, this.root, path); }
       catch { return; }
-      if (bytes.byteLength > MAX_FILE) return;
+      if (!bytes || bytes.byteLength > MAX_FILE) return;
     }
     if (this.exitCode === null) this.worker.postMessage({ type: 'file', path, bytes });
   }
@@ -194,8 +245,8 @@ class BrowserLspProcess {
       for (const name of this.formatConfigFiles) paths.push(`${directory}/${name}`);
       if (directory === this.root) break;
     }
-    const results = await Promise.allSettled(paths.map(path => readProjectFile(this.zed, path)));
-    return results.flatMap((result, index) => result.status === 'fulfilled' && result.value.byteLength <= MAX_FILE
+    const results = await Promise.allSettled(paths.map(path => readLanguageFile(this.zed, this.root, path)));
+    return results.flatMap((result, index) => result.status === 'fulfilled' && result.value
       ? [[paths[index], result.value]] : []);
   }
 

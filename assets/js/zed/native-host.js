@@ -1,5 +1,5 @@
 import { isBrowserProject } from './paths.js?v=local-folders-1';
-import { isDevicePath, LocalFolders } from './local-folders.js?v=git-blame-1';
+import { isDevicePath, LocalFolders } from './local-folders.js?v=snapshot-size-1';
 
 function encode(bytes) {
   let text = '';

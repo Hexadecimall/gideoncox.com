@@ -3,12 +3,78 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { allocateSharedMemory } from '../editor/runtime/shared-memory.js';
+import { MAX_PROJECT, projectFiles, readLanguageFile } from '../assets/js/zed/browser-language-server.js';
+import { LocalFolders } from '../assets/js/zed/local-folders.js';
 import { BrowserClangd } from '../assets/js/zed/browser-clangd.js';
 import { LspFrames, lspFrame } from '../assets/js/zed/lsp-stream.js';
 import { installNativeHost } from '../assets/js/zed/native-host.js';
 import { projectBuildFlags } from '../editor/runtime/clangd/build-flags.js';
 
 const compileTestModule = () => WebAssembly.compile(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
+
+test('folder snapshots skip oversized files before reading and preserve the remaining byte budget', async t => {
+  const reads = [];
+  const entries = [['large.hpp', 24 * 1024 * 1024], ['lost.hpp', 6], ['one.hpp', 6],
+    ['too-long.hpp', 5], ['two.hpp', 4]];
+  const handles = entries.map(([name, size]) => ({
+    kind: 'file', name,
+    async getFile() {
+      return { size, async arrayBuffer() {
+        reads.push(name);
+        if (name === 'lost.hpp') throw new Error('File changed');
+        return new ArrayBuffer(size);
+      } };
+    },
+  }));
+  const folders = new LocalFolders();
+  globalThis.zedLocalFolders = folders;
+  t.after(() => { delete globalThis.zedLocalFolders; });
+  const root = await folders.mount({ kind: 'directory', name: 'snapshot',
+    async *values() { yield* handles; },
+    async getFileHandle(name) { return handles.find(entry => entry.name === name); },
+  });
+  const files = await projectFiles({}, root, () => true, () => true, MAX_PROJECT - 10);
+  assert.deepEqual(files.map(([path, data]) => [path.slice(root.length + 1), data.length]), [['one.hpp', 6], ['two.hpp', 4]]);
+  assert.equal(await readLanguageFile({}, root, root + '/large.hpp'), undefined);
+  assert.deepEqual(reads, ['lost.hpp', 'one.hpp', 'two.hpp']);
+  assert.deepEqual(await folders.listFiles(root, () => true, 2), [root + '/large.hpp', root + '/lost.hpp']);
+});
+
+test('a full snapshot stops traversing the selected folder', async t => {
+  const folders = new LocalFolders();
+  globalThis.zedLocalFolders = folders;
+  t.after(() => { delete globalThis.zedLocalFolders; });
+  let visited = 0;
+  const root = await folders.mount({ kind: 'directory', name: 'many-files',
+    async *values() {
+      for (let i = 0; i < 100; ++i) {
+        visited++;
+        yield { kind: 'file', name: i + '.h', getFile: async () => new Blob(['x']) };
+      }
+    },
+  });
+  const files = await projectFiles({}, root, () => true, () => true, MAX_PROJECT - 16);
+  assert.equal(files.length, 16);
+  assert.equal(visited, 16);
+});
+
+test('browser workspaces use Zed file metadata before requesting bytes', async () => {
+  const root = '/home/web', reads = [];
+  const entries = [{ path: root + '/big.h', size: 8 * 1024 * 1024 }, { path: root + '/keep.h', size: 3 }];
+  const zed = {
+    list_browser_paths: async () => JSON.stringify(entries.map(({ path }) => ({ path, isDirectory: false }))),
+    async terminal_project_fs(cwd, operation, args) {
+      assert.equal(cwd, root);
+      assert.equal(operation, 'metadata');
+      const [path] = JSON.parse(args);
+      return JSON.stringify(['f', String(entries.find(file => file.path === path).size)]);
+    },
+    async read_browser_file(path) { reads.push(path); return Uint8Array.of(1, 2, 3); },
+  };
+  const files = await projectFiles(zed, root, () => true);
+  assert.deepEqual(files.map(([path]) => path), ['/home/web/keep.h']);
+  assert.deepEqual(reads, ['/home/web/keep.h']);
+});
 
 test('the shipped clangd instantiates with a 144 MiB heap under a 192 MiB reservation limit', async t => {
   const wasm = await readFile(new URL('../editor/runtime/clangd/clangd.wasm.gz', import.meta.url));

@@ -27,6 +27,7 @@ down to 192 MiB. It uses WASI headers for fallback analysis when the project
 has no compile database. When it starts, clangd
 also reads the browser build's language standards, macros, and include paths
 if the project has no Clang configuration of its own. A worker receives a project
-snapshot of at most 16 MiB, with a 2 MiB limit per file. It mirrors saved file
+snapshot of at most 16 MiB, with a 2 MiB limit per file. The editor checks file sizes before copying contents into the snapshot
+and stops walking a selected folder once the snapshot is full. It mirrors saved file
 changes during the session. The editor’s **Format** command uses the project’s
 `.clang-format` or `_clang-format` file when one is present.
