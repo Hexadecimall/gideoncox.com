@@ -1,10 +1,10 @@
-import { BrowserLanguageServer } from './browser-language-server.js?v=webkit-startup-2';
+import { BrowserLanguageServer } from './browser-language-server.js?v=cargo-analysis-1';
 
 const MAX_GENERATED_BYTES = 8 * 1024 * 1024;
 const MAX_BUILD_PACKAGES = 32;
 
 export class BrowserRust extends BrowserLanguageServer {
-  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=quickfix-1', { type: 'module' }), checkOnSave) {
+  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=cargo-analysis-1', { type: 'module' }), checkOnSave) {
     super(zed, {
       command: 'rust-analyzer', makeWorker,
       includePath: path => /\.(?:rs|toml|json|md|txt)$/.test(path),
@@ -12,12 +12,15 @@ export class BrowserRust extends BrowserLanguageServer {
     });
     this.buildOutputs = new Map();
     this.cargoChecks = new Map();
+    this.registries = new Map();
     this.checkOnSave = checkOnSave;
   }
 
   async processOpen(options) {
     const process = await super.processOpen(options);
     const server = this.get(process.id);
+    server.prepareLocations = result => this.prepareLocations(result, server.root);
+    this.refreshRegistry(server);
     server.ready.then(ready => {
       if (!ready || server.exitCode !== null) return;
       server.worker.addEventListener('message', ({ data }) => {
@@ -39,7 +42,70 @@ export class BrowserRust extends BrowserLanguageServer {
     for (const process of this.running.values()) this.refreshCargoDiagnostics(process);
   }
 
-  publishBuild(root, { manifests, packages }) {
+  prepareLocations(result, root) {
+    if (!result || !this.registries.size) return;
+    const paths = new Set();
+    for (const location of Array.isArray(result) ? result : [result]) {
+      const uri = location?.targetUri ?? location?.uri ?? location?.location?.uri;
+      if (typeof uri === 'string' && uri.startsWith('file:///cargo-home/registry/src/')) {
+        try { paths.add(decodeURIComponent(new URL(uri).pathname)); }
+        catch { /* Other language-server locations pass through unchanged. */ }
+      }
+    }
+    if (!paths.size) return;
+    const writes = [];
+    for (const snapshot of this.snapshotsFor(root)) {
+      for (const { files } of snapshot.libraries) {
+        for (const [path, bytes] of files) {
+          if (paths.delete(path)) {
+            // Opening the same definition again must preserve edits to its buffer or file.
+            writes.push(this.zed.read_browser_file(path).catch(() => this.zed.write_browser_file(path, bytes)));
+          }
+        }
+      }
+    }
+    return Promise.all(writes);
+  }
+
+  snapshotsFor(root) {
+    return [...this.registries.values()].filter(snapshot => snapshot.links.some(({ source }) => {
+      if (!source.startsWith('/workspace/')) return false;
+      return (snapshot.root + source.slice('/workspace'.length)).startsWith(root + '/');
+    }));
+  }
+
+  async refreshRegistry(process, clear = false) {
+    if (!await process.ready || process.exitCode !== null) return;
+    const snapshots = this.snapshotsFor(process.root);
+    if (clear || snapshots.length) process.worker.postMessage({ type: 'registry', snapshots });
+  }
+
+  publishRegistry(root, workspace, registry) {
+    const key = root + workspace.slice('/workspace'.length);
+    this.registries.delete(key);
+    if (registry.libraries.length) {
+      const size = registry.libraries.reduce((sum, lib) =>
+        sum + lib.files.reduce((bytes, [, file]) => bytes + file.byteLength, 0), 0);
+      this.registries.set(key, { ...registry, root, size });
+    }
+    const changed = [key];
+    let total = [...this.registries.values()].reduce((sum, snapshot) => sum + snapshot.size, 0);
+    for (const [path, snapshot] of this.registries) {
+      if (total <= MAX_GENERATED_BYTES && this.registries.size <= MAX_BUILD_PACKAGES) break;
+      this.registries.delete(path);
+      total -= snapshot.size;
+      changed.push(path);
+    }
+    for (const process of this.running.values()) {
+      if (changed.some(path => path === process.root || path.startsWith(process.root + '/')
+          || process.root.startsWith(path + '/'))) this.refreshRegistry(process, true);
+    }
+  }
+
+  publishBuild(root, { manifests, packages, workspace, registry }) {
+    if (registry && (workspace === '/workspace' || workspace?.startsWith('/workspace/'))) {
+      this.publishRegistry(root, workspace, registry);
+    }
     const changed = new Set();
     const absolute = relative => `${root}/${relative}`;
     for (const manifest of manifests) {

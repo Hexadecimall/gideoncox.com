@@ -151,7 +151,31 @@ function looseCrates(files, root) {
   }));
 }
 
-export function browserRustProject(files, root, buildOutputs = new Map()) {
+function linkRegistryCrates(crates, registries) {
+  for (const { root, libraries, links } of registries) {
+    // Keep feature selections independent when two workspaces use the same release.
+    const indices = new Map();
+    for (const lib of libraries) {
+      indices.set(lib.source, crates.length);
+      crates.push({
+        display_name: lib.name, root_module: lib.source, edition: lib.edition, cfg: lib.cfg,
+        env: { CARGO_MANIFEST_DIR: lib.base }, deps: [], is_workspace_member: false,
+        source: { include_dirs: [lib.base], exclude_dirs: [] },
+      });
+    }
+    for (const { source, deps } of links) {
+      const local = source.startsWith('/workspace/') ? root + source.slice('/workspace'.length) : null;
+      const crate = local ? crates.find(crate => crate.root_module === local) : crates[indices.get(source)];
+      if (!crate) continue;
+      for (const [name, path] of deps) {
+        const index = indices.get(path);
+        if (index !== undefined && !crate.deps.some(dep => dep.name === name)) crate.deps.push({ crate: index, name });
+      }
+    }
+  }
+}
+
+export function browserRustProject(files, root, buildOutputs = new Map(), registries = []) {
   const supplied = files.get(`${root}/rust-project.json`);
   if (supplied) {
     try {
@@ -160,5 +184,7 @@ export function browserRustProject(files, root, buildOutputs = new Map()) {
     } catch { /* Keep editing possible while the project description is incomplete. */ }
   }
   const crates = rustProjectFromCargo(files, root, buildOutputs);
-  return { sysroot_src: SYSROOT, crates: crates.length ? crates : looseCrates(files, root) };
+  if (!crates.length) return { sysroot_src: SYSROOT, crates: looseCrates(files, root) };
+  linkRegistryCrates(crates, registries);
+  return { sysroot_src: SYSROOT, crates };
 }

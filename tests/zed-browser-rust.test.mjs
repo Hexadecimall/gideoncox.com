@@ -97,3 +97,36 @@ test('Cargo build output updates only the matching Rust worktree and removes old
   assert.deepEqual(messages[0].at(-1), { type: 'build-output', packages: [] });
   assert.deepEqual(messages[1], []);
 });
+
+test('registry locations open the compiled crate version on demand and preserve edits', async () => {
+  const relative = '/workspace/src/lib.rs';
+  const base = '/cargo-home/registry/src/index/crate-1.2.3';
+  const source = base + '/src/lib.rs';
+  const content = bytes.encode('pub fn answer() -> u32 { 42 }');
+  const library = { name: 'crate', source, base, cfg: [], edition: '2021', files: [[source, content]] };
+  const registry = { libraries: [library], links: [{ source: relative, deps: [['alias', source]] }] };
+  const disk = new Map();
+  const service = new BrowserRust({
+    async write_browser_file(path, value) { disk.set(path, value); },
+    async read_browser_file(path) {
+      if (!disk.has(path)) throw new Error('Missing file');
+      return disk.get(path);
+    },
+  });
+  service.publishRegistry(root, '/workspace', registry);
+  assert.equal(service.snapshotsFor(root + '/unrelated').length, 0);
+  const files = fileMap({ 'Cargo.toml': '[package]\nname="sample"', 'src/lib.rs': '' });
+  const { crates } = browserRustProject(files, root, new Map(), service.snapshotsFor(root));
+  assert.equal(crates[1].is_workspace_member, false);
+  assert.deepEqual(crates[0].deps, [{ crate: 1, name: 'alias' }]);
+  assert.equal(disk.size, 0);
+  const result = [{ targetUri: 'file://' + source }];
+  await service.prepareLocations(result, root);
+  assert.deepEqual(disk.get(source), content);
+  const edited = bytes.encode('// edited');
+  disk.set(source, edited);
+  await service.prepareLocations(result, root);
+  assert.deepEqual(disk.get(source), edited);
+  service.publishRegistry(root, '/workspace', { libraries: [], links: [] });
+  assert.equal(service.snapshotsFor(root).length, 0);
+});

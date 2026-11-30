@@ -1,6 +1,6 @@
 import { Directory, Fd, File, OpenFile, PreopenDirectory, ConsoleStdout } from './wasi/index.js';
 import { WASIFarm, wait_async_polyfill } from './wasi-threads.js';
-import { browserRustProject, SYSROOT } from './project.js?v=build-output-1';
+import { browserRustProject, SYSROOT } from './project.js?v=cargo-analysis-1';
 import { LspFrames, applyDocumentChanges, documentReplacement, lspFrame } from '/assets/js/zed/lsp-stream.js?v=document-edits-1';
 import { createRustfmt, rustfmtConfig } from './rustfmt/format.js?v=1';
 import { filePath, fileUri, RustDiagnostics } from './diagnostics.js?v=quickfix-1';
@@ -17,6 +17,8 @@ let waiting;
 let rootPath;
 let projectFiles;
 const standardFiles = new Map();
+let registries = [];
+const registryFiles = new Map();
 const generatedFiles = new Map();
 const buildOutputs = new Map();
 let buildRevision = 0;
@@ -103,6 +105,7 @@ class Output extends Fd {
 function copySnapshot({ list, path, output, capacity }, memory) {
   let files = projectFiles;
   if (path === SYSROOT || path.startsWith(SYSROOT + '/')) files = standardFiles;
+  else if (path.startsWith('/cargo-home/')) files = registryFiles;
   else if (path === GENERATED || path.startsWith(GENERATED + '/')) files = generatedFiles;
   const bytes = list
     ? encoder.encode([...files.keys()].filter(key => key.startsWith(path + '/')).join('\0'))
@@ -131,7 +134,7 @@ function toolQuery(args) {
 }
 
 function rustSettings(previous = {}) {
-  const project = browserRustProject(projectFiles, rootPath, buildOutputs);
+  const project = browserRustProject(projectFiles, rootPath, buildOutputs, registries);
   projectSignature = JSON.stringify(project);
   return {
     ...previous,
@@ -157,6 +160,22 @@ function applySettings(options) {
   clippyOnSave = options?.checkOnSave !== false
     && (options?.check?.command ?? options?.checkOnSave?.command) === 'clippy';
   return rustSettings(options);
+}
+
+function updateRegistry(snapshots) {
+  registries = snapshots;
+  registryFiles.clear();
+  filesystem.contents.delete('cargo-home');
+  for (const { libraries } of snapshots) {
+    for (const { files } of libraries) {
+      for (const [path, bytes] of files) {
+        if (registryFiles.has(path)) continue;
+        registryFiles.set(path, bytes);
+        writeFile(path, bytes);
+      }
+    }
+  }
+  refreshProject();
 }
 
 function updateBuildOutput(packages) {
@@ -312,6 +331,7 @@ addEventListener('message', async ({ data }) => {
   try {
     if (data.type === 'start') await start(data.root, data.files);
     else if (data.type === 'lsp') await handleLsp(data.message);
+    else if (data.type === 'registry') updateRegistry(data.snapshots);
     else if (data.type === 'build-output') updateBuildOutput(data.packages);
     else if (data.type === 'cargo-diagnostics') await diagnostics.replace(data.files);
     else if (data.type === 'file') {

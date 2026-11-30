@@ -442,14 +442,20 @@ test('Cargo checks, unpacks, and compiles direct and transitive sparse registry 
   publish('qatesource', 'pub fn answer() -> u32 { 40 }');
   publish('qateshared', 'pub fn answer() -> u32 { qatesource::answer() + 2 }', 'qatesource');
   const files = {
-    'Cargo.toml': manifest('cargo-browser-test') + '[dependencies]\nqateshared = "0.1"\n',
-    'src/main.rs': 'fn main() { println!("crate answer: {}", qateshared::answer()); }',
+    'Cargo.toml': manifest('cargo-browser-test') + '[dependencies]\nshared = { package = "qateshared", version = "0.1" }\n',
+    'src/main.rs': 'fn main() { println!("crate answer: {}", shared::answer()); }',
   };
   const options = { command: 'browser-rust', script: 'src/main.rs', registry, files };
   const cargo = await run(options);
   assert.equal(cargo.code, 0, cargo.output);
   assert.match(cargo.output, /crate answer: 42/);
   assert.equal(cargo.fetched.has('qatesource-0.1.0.crate'), true);
+  const { libraries, links } = cargo.buildOutput.registry;
+  const shared = libraries.find(lib => lib.name === 'qateshared');
+  const source = libraries.find(lib => lib.name === 'qatesource');
+  assert.ok(source.files.some(([path]) => path === source.source));
+  assert.deepEqual(links.find(link => link.source === shared.source).deps, [['qatesource', source.source]]);
+  assert.deepEqual(links.find(link => link.source === '/workspace/src/main.rs').deps, [['shared', shared.source]]);
   publish('qatesource', 'pub fn answer() -> u32 { 100 }', undefined, '0.1.1');
   const pinned = await run({ ...options, files: { ...files, 'Cargo.lock': cargo.lockfile.bytes } });
   assert.equal(pinned.code, 0, pinned.output);

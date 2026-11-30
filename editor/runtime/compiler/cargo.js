@@ -5,6 +5,8 @@ import { MAX_TOOL_BYTES } from './cargo-imports.js?v=registry-1';
 import { CargoRegistry } from './cargo-registry.js?v=1';
 import { loadRustToolchain, RUST_ENV, runRustTool } from './rustc.js?v=clippy-1';
 
+import { CargoAnalysis } from './cargo-analysis.js?v=1';
+
 const PROJECT = '/workspace';
 const BUILD = '/build';
 const TARGET = 'wasm32-wasip1';
@@ -324,6 +326,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   writeFile(root, RUSTC, [], true);
   const path = `${PROJECT}/${manifest}`;
   const registry = new CargoRegistry();
+  const analysis = new CargoAnalysis();
   const diagnostics = [];
   let hostLibraries;
   const loadHostLibraries = () => hostLibraries ??= loadArchive('rust-host-sysroot.tar.gz').then(archive => {
@@ -347,6 +350,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
             const lint = clippy && rustcOption(request.args, '--target') === TARGET
               && request.env.some(entry => entry.startsWith('CARGO_PRIMARY_PACKAGE='));
             const command = clippy ? ['clippy-driver', ...(lint ? [] : ['--rustc'])] : undefined;
+            analysis.record(request);
             const result = await runCompiler(compiler.wasmModule, root, request, loadHostLibraries, command);
             collectDiagnostics(result.stderr, request.cwd || PROJECT, diagnostics);
             return result;
@@ -385,6 +389,8 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   }
   if (build.code) return { code: build.code, diagnostics };
   const buildOutput = buildScriptOutput(root, cargoMessages);
+  buildOutput.registry = analysis.snapshot(cargoMessages, path => lookup(root, path));
+  buildOutput.workspace = project.workspace_root;
   if (!selected) return { code: 0, diagnostics, buildOutput };
   const binary = executable?.startsWith(BUILD + '/') && lookup(root, executable)?.data;
   if (!binary?.length) throw new Error('Cargo produced no WebAssembly executable.');

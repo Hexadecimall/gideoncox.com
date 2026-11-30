@@ -233,7 +233,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-lock-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-analysis-1');
   const manifest = findCargoManifest(project.dir, source);
   const onLockfile = (path, bytes) => {
     const original = job.files.find(([name]) => name === `${job.cwd}/${path}`)?.[1];

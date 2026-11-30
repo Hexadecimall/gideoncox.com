@@ -102,7 +102,7 @@ class BrowserLspProcess {
 
   bindWorker(worker) {
     const { command } = this;
-    worker.addEventListener('message', ({ data }) => {
+    worker.addEventListener('message', async ({ data }) => {
       if (this.exitCode !== null) return;
       try {
         if (data.type === 'ready') {
@@ -111,7 +111,16 @@ class BrowserLspProcess {
         } else if (data.type === 'failed') {
           this.close(1, data.message);
         } else if (data.type === 'lsp') {
-          const frame = lspFrame(data.message);
+          let message = data.message;
+          const prepare = this.prepareLocations?.(message.result);
+          if (prepare) {
+            try { await prepare; }
+            catch (error) {
+              message = { jsonrpc: '2.0', id: message.id, error: { code: -32603, message: error.message } };
+            }
+            if (this.exitCode !== null) return;
+          }
+          const frame = lspFrame(message);
           this.outputLength += frame.byteLength;
           if (this.outputLength > MAX_OUTPUT) throw new Error(`${command} output exceeded its buffer limit.`);
           this.output.push(frame);
