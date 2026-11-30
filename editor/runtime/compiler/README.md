@@ -81,6 +81,11 @@ selected package can choose its binary with `default-run`.
 When the Rust language server is running, Cargo errors and warnings also appear
 in Project Diagnostics. They clear as the affected source changes or after a
 clean build.
+Open an integration test file and choose **Build and Run WebAssembly** to run its
+Cargo target. **Run WebAssembly with Arguments** accepts Rust test filters and
+options such as `--exact`, `--ignored`, and `--nocapture`. The harness runs
+each test in a fresh WebAssembly instance and reports the suite's exit code.
+
 Standalone Rust files use rustc 1.83 and the matching WASI standard library.
 **Run and Build → Run Clippy** checks the active Rust file or its Cargo package.
 Clippy uses `.clippy.toml` or `clippy.toml` and honors `[lints.clippy]` in Cargo
@@ -132,9 +137,12 @@ packaging/zed/build-browser-llvm.sh LLVM_SOURCE WASI_SDK NATIVE_LLVM_BIN LLVM_BU
 python3 packaging/zed/pack-browser-compilers.py LLVM_BUILD WASI_SDK ZIG_ARTIFACTS editor/runtime/compiler
 python3 packaging/zed/pack-browser-rustc.py rustc_opt.wasm.tar.gz wasm32-wasip1.tar.gz editor/runtime/compiler \
   --host-libraries wasm32-wasip1-threads.tar.gz --wasi-sdk WASI_SDK
+node packaging/zed/build-browser-libtest.mjs RUST_SOURCE editor/runtime/compiler
 sh packaging/zed/build-browser-cargo.sh WASI_SDK SCRATCH editor/runtime/compiler
 sh packaging/zed/build-browser-clippy.sh RUST_SOURCE WASI_SDK NATIVE_LLVM_CONFIG editor/runtime/compiler
 ```
+
+For libtest, use the pinned Rust source listed above. Only the Cargo test harness loads the additional library.
 
 For Clippy, use a fresh checkout or source archive of the pinned Rust fork with
 its Cargo, LLVM, backtrace, and stdarch submodules populated. `NATIVE_LLVM_CONFIG`

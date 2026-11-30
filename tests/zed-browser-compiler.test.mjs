@@ -381,14 +381,38 @@ fn passes() {
     assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data.txt").exists());
 }
 #[test]
-fn fails() { assert_eq!(widget::answer(), 0); }`,
+fn fails() { assert_eq!(widget::answer(), 0); }
+#[test]
+#[should_panic(expected = "expected message")]
+fn expected_panic() { panic!("expected message"); }
+#[test]
+#[should_panic(expected = "other message")]
+fn wrong_panic() { panic!("wrong message"); }
+#[test]
+#[ignore]
+fn skipped() { panic!("ignored"); }`,
   };
   const options = { command: 'browser-rust', script: 'member/checks/api.rs', files };
   const passing = await run({ ...options, programArgs: ['passes', '--exact'] });
   assert.equal(passing.code, 0, passing.output);
-  assert.match(passing.output, /1 passed; 0 failed;.*1 filtered out/);
-  await assert.rejects(run({ ...options, programArgs: ['fails', '--exact'] }), error =>
-    /WebAssembly trapped/.test(error.message) && /assertion.*failed/.test(error.message));
+  assert.match(passing.output, /1 passed; 0 failed;.*4 filtered out/);
+  const suite = await run(options);
+  assert.equal(suite.code, 101, suite.output);
+  assert.match(suite.output, /assertion.*failed/);
+  assert.match(suite.output, /panic did not contain expected string/);
+  assert.match(suite.output, /2 passed; 2 failed; 1 ignored/);
+  assert.ok(suite.output.indexOf('test fails ... FAILED') < suite.output.indexOf('test passes ... ok'));
+  const listed = await run({ ...options, programArgs: ['--list'] });
+  assert.equal(listed.code, 0, listed.output);
+  assert.match(listed.output, /5 tests, 0 benchmarks/);
+  const custom = await run({ ...options, programArgs: ['my-flag'], files: {
+    ...files,
+    'member/Cargo.toml': files['member/Cargo.toml'] + '\nharness=false',
+    'member/checks/api.rs': 'fn main() { println!("custom {}", std::env::args().nth(1).unwrap()); }',
+  } });
+  assert.equal(custom.code, 0, custom.output);
+  assert.match(custom.output, /custom my-flag/);
+  assert.equal(custom.fetched.has('libtest.rlib.gz'), false);
   const checked = await run({ ...options, target: 'clippy', files: {
     ...files,
     'member/checks/api.rs': '#![deny(clippy::bool_comparison)]\n#[test] fn compare() { let value = widget::answer() == 42; assert!(value == true); }',

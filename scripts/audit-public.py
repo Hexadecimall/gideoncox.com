@@ -97,7 +97,7 @@ def audit(root):
                             example_hash = examples.get(member.name)
                             verified_example = example_hash is not None and sha256(data).hexdigest() == example_hash
                             failures.extend(inspect_data(data, label, path_examples=verified_example))
-            elif path.name.endswith('.wasm.gz'):
+            elif path.name.endswith(('.wasm.gz', '.rlib.gz')):
                 with gzip.open(path, 'rb') as executable:
                     data = executable.read()
                 if (relative.as_posix() == 'editor/runtime/compiler/rustc.wasm.gz'

@@ -30,6 +30,10 @@ async function asset(name, consume) {
   }
 }
 
+export function loadBytes(name) {
+  return asset(name, async stream => new Uint8Array(await new Response(stream).arrayBuffer()));
+}
+
 export function loadModule(name) {
   return asset(name, stream => WebAssembly.compileStreaming(new Response(stream, {
     headers: { 'Content-Type': 'application/wasm' },

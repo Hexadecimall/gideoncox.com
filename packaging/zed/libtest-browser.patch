@@ -1,0 +1,134 @@
+--- a/library/test/src/lib.rs
++++ b/library/test/src/lib.rs
+@@ -54,7 +54,7 @@
+ use std::io::prelude::Write;
+ use std::mem::ManuallyDrop;
+ use std::panic::{self, catch_unwind, AssertUnwindSafe, PanicHookInfo};
+-use std::process::{self, Command, Termination};
++use std::process::{self, Termination};
+ use std::sync::mpsc::{channel, Sender};
+ use std::sync::{Arc, Mutex};
+ use std::time::{Duration, Instant};
+@@ -538,7 +538,8 @@
+     // Emscripten can catch panics but other wasm targets cannot
+     let ignore_because_no_process_support = desc.should_panic != ShouldPanic::No
+         && (cfg!(target_family = "wasm") || cfg!(target_os = "zkvm"))
+-        && !cfg!(target_os = "emscripten");
++        && !cfg!(target_os = "emscripten")
++        && !matches!(strategy, RunStrategy::SpawnPrimary);
+ 
+     if force_ignore || desc.ignore || ignore_because_no_process_support {
+         let message = CompletedTest::new(id, desc, TrIgnored, None, Vec::new());
+@@ -670,6 +671,13 @@
+     }
+ }
+ 
++// Each child is another instance of this test executable with its own WASI state.
++#[link(wasm_import_module = "zed_libtest")]
++extern "C" {
++    fn spawn_test(name: *const u8, len: usize, nocapture: bool, bench: bool, lengths: *mut usize) -> i32;
++    fn take_output(stdout: *mut u8, stderr: *mut u8);
++}
++
+ fn spawn_test_subprocess(
+     id: TestId,
+     desc: TestDesc,
+@@ -680,33 +688,16 @@
+     bench_benchmarks: bool,
+ ) {
+     let (result, test_output, exec_time) = (|| {
+-        let args = env::args().collect::<Vec<_>>();
+-        let current_exe = &args[0];
+-
+-        let mut command = Command::new(current_exe);
+-        command.env(SECONDARY_TEST_INVOKER_VAR, desc.name.as_slice());
+-        if bench_benchmarks {
+-            command.env(SECONDARY_TEST_BENCH_BENCHMARKS_VAR, "1");
+-        }
+-        if nocapture {
+-            command.stdout(process::Stdio::inherit());
+-            command.stderr(process::Stdio::inherit());
+-        }
+-
++        let name = desc.name.as_slice();
+         let start = report_time.then(Instant::now);
+-        let output = match command.output() {
+-            Ok(out) => out,
+-            Err(e) => {
+-                let err = format!("Failed to spawn {} as child for test: {:?}", args[0], e);
+-                return (TrFailed, err.into_bytes(), None);
+-            }
++        let mut lengths = [0usize; 2];
++        let status = unsafe {
++            spawn_test(name.as_ptr(), name.len(), nocapture, bench_benchmarks, lengths.as_mut_ptr())
+         };
+-        let exec_time = start.map(|start| {
+-            let duration = start.elapsed();
+-            TestExecTime(duration)
+-        });
+-
+-        let std::process::Output { stdout, stderr, status } = output;
++        let exec_time = start.map(|start| TestExecTime(start.elapsed()));
++        let mut stdout = vec![0; lengths[0]];
++        let mut stderr = vec![0; lengths[1]];
++        unsafe { take_output(stdout.as_mut_ptr(), stderr.as_mut_ptr()) };
+         let mut test_output = stdout;
+         formatters::write_stderr_delimiter(&mut test_output, &desc.name);
+         test_output.extend_from_slice(&stderr);
+--- a/library/test/src/test_result.rs
++++ b/library/test/src/test_result.rs
+@@ -1,7 +1,6 @@
+ use std::any::Any;
+ #[cfg(unix)]
+ use std::os::unix::process::ExitStatusExt;
+-use std::process::ExitStatus;
+ 
+ pub use self::TestResult::*;
+ use super::bench::BenchSamples;
+@@ -95,36 +94,12 @@
+ /// Creates a `TestResult` depending on the exit code of test subprocess.
+ pub fn get_result_from_exit_code(
+     desc: &TestDesc,
+-    status: ExitStatus,
++    status: i32,
+     time_opts: &Option<time::TestTimeOptions>,
+     exec_time: &Option<time::TestExecTime>,
+ ) -> TestResult {
+-    let result = match status.code() {
+-        Some(TR_OK) => TestResult::TrOk,
+-        #[cfg(windows)]
+-        Some(STATUS_FAIL_FAST_EXCEPTION) => TestResult::TrFailed,
+-        #[cfg(unix)]
+-        None => match status.signal() {
+-            Some(libc::SIGABRT) => TestResult::TrFailed,
+-            Some(signal) => {
+-                TestResult::TrFailedMsg(format!("child process exited with signal {signal}"))
+-            }
+-            None => unreachable!("status.code() returned None but status.signal() was None"),
+-        },
+-        // Upon an abort, Fuchsia returns the status code ZX_TASK_RETCODE_EXCEPTION_KILL.
+-        #[cfg(target_os = "fuchsia")]
+-        Some(ZX_TASK_RETCODE_EXCEPTION_KILL) => TestResult::TrFailed,
+-        #[cfg(not(unix))]
+-        None => TestResult::TrFailedMsg(format!("unknown return code")),
+-        #[cfg(any(windows, unix))]
+-        Some(code) => TestResult::TrFailedMsg(format!("got unexpected return code {code}")),
+-        #[cfg(not(any(windows, unix)))]
+-        Some(_) => TestResult::TrFailed,
+-    };
+-
+-    // If test is already failed (or allowed to fail), do not change the result.
+-    if result != TestResult::TrOk {
+-        return result;
++    if status != TR_OK {
++        return TestResult::TrFailed;
+     }
+ 
+     // Check if test is failed due to timeout.
+@@ -134,5 +109,5 @@
+         }
+     }
+ 
+-    result
++    TestResult::TrOk
+ }

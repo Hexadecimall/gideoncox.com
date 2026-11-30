@@ -1,6 +1,6 @@
 import { Directory, OpenDirectory, PreopenDirectory, wasi } from '../rust/wasi/index.js';
 import { writeFile } from '../terminal-wasi.js';
-import { loadArchive, loadModule } from './assets.js';
+import { loadArchive, loadBytes, loadModule } from './assets.js?v=libtest-1';
 import { MAX_TOOL_BYTES } from './cargo-imports.js?v=registry-1';
 import { CargoRegistry } from './cargo-registry.js?v=1';
 import { loadRustToolchain, RUST_ENV, runRustTool } from './rustc.js?v=worker-lifetime-1';
@@ -341,6 +341,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   const registry = new CargoRegistry();
   const analysis = new CargoAnalysis();
   const diagnostics = [];
+  let testLibrary;
   let hostLibraries;
   const loadHostLibraries = () => hostLibraries ??= loadArchive('rust-host-sysroot.tar.gz').then(archive => {
     for (const [name, bytes] of archive) writeFile(compiler.sysroot.dir, '/' + name, bytes, true);
@@ -363,6 +364,11 @@ export async function compileCargo(directory, manifest, source, output, { clippy
             const lint = clippy && rustcOption(request.args, '--target') === TARGET
               && request.env.some(entry => entry.startsWith('CARGO_PRIMARY_PACKAGE='));
             const command = clippy ? ['clippy-driver', ...(lint ? [] : ['--rustc'])] : undefined;
+            if (!clippy && request.args.includes('--test') && rustcOption(request.args, '--target') === TARGET) {
+              testLibrary ??= loadBytes('libtest.rlib.gz');
+              writeFile(root, '/sysroot/libtest.rlib', await testLibrary, true);
+              request.args.push('--extern', 'test=/sysroot/libtest.rlib', '-Cpanic=abort', '-Zpanic-abort-tests');
+            }
             analysis.record(request);
             const result = await runCompiler(compiler.wasmModule, root, request, loadHostLibraries, command);
             collectDiagnostics(result.stderr, request.cwd || PROJECT, diagnostics);
@@ -412,7 +418,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   if (!binary?.length) throw new Error('Cargo produced no WebAssembly executable.');
   // Cargo launches tests in the member's directory. Compiled manifest paths stay absolute.
   const testMounts = selected.kind === 'test'
-    ? [mount('.', lookup(root, selected.pkg.manifest_path.slice(0, -'/Cargo.toml'.length))), mount(PROJECT, directory)]
+    ? () => [mount('.', lookup(root, selected.pkg.manifest_path.slice(0, -'/Cargo.toml'.length))), mount(PROJECT, directory)]
     : undefined;
   return { code: 0, binary, executable: selected.target.name, testMounts, diagnostics, buildOutput };
 }
