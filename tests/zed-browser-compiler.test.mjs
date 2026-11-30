@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { browserRustProject } from '../editor/runtime/rust/project.js';
 import { WorkerHost } from './fixtures/zed-worker-host.mjs';
@@ -335,6 +336,12 @@ test('Cargo Build compiles a library workspace from its manifest without running
   assert.equal(again.lockfile, undefined);
 });
 
+test('packaged Cargo queries reproduce the installed WASI compiler output', () => {
+  const script = new URL('../packaging/zed/pack-cargo-queries.mjs', import.meta.url);
+  const result = spawnSync(process.execPath, [fileURLToPath(script), '--check'], { encoding: 'utf8', timeout: 30000 });
+  assert.equal(result.status, 0, result.stderr || result.error?.message);
+});
+
 test('Cargo tree resolves features, inverse dependencies, targets, and the workspace lockfile', async () => {
   const manifest = name => `[package]\nname="${name}"\nversion="0.1.0"\nedition="2021"\n`;
   const files = {
@@ -350,6 +357,12 @@ test('Cargo tree resolves features, inverse dependencies, targets, and the works
   assert.equal(tree.code, 0, tree.output);
   assert.match(tree.output, /app v0\.1\.0[\s\S]*widget v0\.1\.0/);
   assert.doesNotMatch(tree.output, /native v0\.1\.0/);
+  assert.ok(!tree.fetched.has('rustc.wasm.gz'));
+  assert.ok(!tree.fetched.has('rust-sysroot.tar.gz'));
+  const custom = await run({ ...job, programArgs: ['--target', 'x86_64-pc-windows-gnu'] });
+  assert.equal(custom.code, 0, custom.output);
+  assert.match(custom.output, /native v0\.1\.0/);
+  assert.ok(custom.fetched.has('rustc.wasm.gz'), 'Custom target probes must reach rustc');
   assert.equal(tree.lockfile.path, 'Cargo.lock');
   assert.ok(!tree.buildOutput && !tree.ranProgram);
   const locked = { ...job, files: { ...files, 'Cargo.lock': tree.lockfile.bytes } };

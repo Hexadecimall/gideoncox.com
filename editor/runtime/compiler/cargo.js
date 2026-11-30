@@ -5,6 +5,7 @@ import { MAX_TOOL_BYTES } from './cargo-imports.js?v=registry-1';
 import { CargoRegistry } from './cargo-registry.js?v=1';
 import { loadRustToolchain, RUST_ENV, runRustTool } from './rustc.js?v=worker-lifetime-1';
 
+import { compilerManifest } from './manifest.js';
 import { CargoAnalysis } from './cargo-analysis.js?v=cargo-features-1';
 
 const PROJECT = '/workspace';
@@ -140,6 +141,13 @@ async function runProcess(wasmModule, root, request, args, versionProbe = false)
     code = 1;
   }
   return { code, stdout: Array.from(out.take()), stderr: Array.from(err.take()) };
+}
+
+async function loadCompilerQueries() {
+  const manifest = await compilerManifest();
+  const version = manifest['rustc.wasm.gz'] + '-' + manifest['rust-sysroot.tar.gz'];
+  const { toolchain, queries } = await import(`./rustc-queries.js?v=${version}`);
+  return Object.entries(toolchain).every(([name, digest]) => manifest[name] === digest) ? queries : [];
 }
 
 function rustcOption(args, name) {
@@ -369,7 +377,7 @@ export async function checkRustFile(directory, source, output) {
   return { code: result.code, diagnostics };
 }
 
-export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, checkOnly = false, buildArgs = [], treeArgs, dependencyEdit, testArgs, runTest, onLockfile } = {}) {
+export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, checkOnly = false, buildArgs = [], treeArgs, dependencyEdit, testArgs, runTest, onLockfile, recordCompilerQuery } = {}) {
   const options = runTest ? testArguments(testArgs) : buildArguments(buildArgs);
   const loadCompiler = () => loadRustToolchain(clippy ? CLIPPY : undefined);
   // Preload in parallel for builds. Manifest edits and help usually need only Cargo.
@@ -400,6 +408,48 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     for (const [name, bytes] of archive) writeFile(root.contents.get('sysroot'), '/' + name, bytes, true);
   });
 
+  let queryTable;
+  async function compilerReply(request) {
+    // Release packaging records these replies from the same WASI driver. Custom
+    // arguments, environment, or toolchain versions fall through to rustc.
+    const query = !clippy && !request.cwd && !request.stdin?.length
+      && (request.args[0] === '-vV' || (request.args[0] === '-' && request.args.includes('--print=cfg')));
+    if (query && !recordCompilerQuery) {
+      queryTable ??= loadCompilerQueries().catch(() => []);
+      const key = JSON.stringify([request.args, request.env]);
+      const cached = (await queryTable).find(entry => JSON.stringify([entry.args, entry.env]) === key);
+      if (cached) {
+        return {
+          code: 0,
+          stdout: Array.from(ENCODER.encode(cached.stdout)),
+          stderr: Array.from(ENCODER.encode(cached.stderr)),
+        };
+      }
+    }
+    const compiler = await compilerForSpawn();
+    // Keep dependency compilation and Cargo's probes in upstream
+    // clippy-driver's rustc mode so a check loads only one compiler.
+    const lint = clippy && rustcOption(request.args, '--target') === TARGET
+      && request.env.some(entry => entry.startsWith('CARGO_PRIMARY_PACKAGE='));
+    const command = clippy ? ['clippy-driver', ...(lint ? [] : ['--rustc'])] : undefined;
+    if (!clippy && request.args.includes('--test') && rustcOption(request.args, '--target') === TARGET) {
+      testLibrary ??= loadBytes('libtest.rlib.gz').then(bytes => writeFile(root, '/sysroot/libtest.rlib', bytes, true));
+      await testLibrary;
+      request.args.push('--extern', 'test=/sysroot/libtest.rlib', '-Cpanic=abort', '-Zpanic-abort-tests');
+    }
+    analysis.record(request);
+    const result = await runCompiler(compiler.wasmModule, root, request, loadHostLibraries, command);
+    collectDiagnostics(result.stderr, request.cwd || PROJECT, diagnostics);
+    if (query && result.code === 0 && recordCompilerQuery) {
+      recordCompilerQuery({
+        args: request.args, env: request.env,
+        stdout: DECODER.decode(Uint8Array.from(result.stdout)),
+        stderr: DECODER.decode(Uint8Array.from(result.stderr)),
+      });
+    }
+    return result;
+  }
+
   const cargo = async ([subcommand, ...args], writeStdout) => {
     const stdout = writeStdout ? undefined : capture(2 * MAX_TOOL_BYTES);
     const stderr = cargoTerminalOutput(output);
@@ -422,23 +472,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
             const code = await runTest(binary, binaryPath, args, mounts, request.env);
             return { code, stdout: [], stderr: [] };
           }
-          if (request.program === RUSTC) {
-            const compiler = await compilerForSpawn();
-            // Keep dependency compilation and Cargo's probes in upstream
-            // clippy-driver's rustc mode so a check loads only one compiler.
-            const lint = clippy && rustcOption(request.args, '--target') === TARGET
-              && request.env.some(entry => entry.startsWith('CARGO_PRIMARY_PACKAGE='));
-            const command = clippy ? ['clippy-driver', ...(lint ? [] : ['--rustc'])] : undefined;
-            if (!clippy && request.args.includes('--test') && rustcOption(request.args, '--target') === TARGET) {
-              testLibrary ??= loadBytes('libtest.rlib.gz').then(bytes => writeFile(root, '/sysroot/libtest.rlib', bytes, true));
-              await testLibrary;
-              request.args.push('--extern', 'test=/sysroot/libtest.rlib', '-Cpanic=abort', '-Zpanic-abort-tests');
-            }
-            analysis.record(request);
-            const result = await runCompiler(compiler.wasmModule, root, request, loadHostLibraries, command);
-            collectDiagnostics(result.stderr, request.cwd || PROJECT, diagnostics);
-            return result;
-          }
+          if (request.program === RUSTC) return await compilerReply(request);
           return await runBuildScript(root, request);
         }
         catch (error) { return failure(error.message); }

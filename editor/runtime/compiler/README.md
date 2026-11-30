@@ -106,6 +106,11 @@ are relative to the terminal’s current directory. For example,
 `cargo add --dev --path ../widget --rename fixture -F test-utils` adds a
 dev dependency with a feature enabled. Remove it with `cargo remove --dev fixture`.
 Run `cargo tree` to see the dependency graph for the browser's WASI target.
+Cargo's default tree uses the version and target information recorded from the
+shipped WASI rustc. Other target queries run rustc on demand. After updating
+the Rust toolchain, regenerate the records with
+`node packaging/zed/pack-cargo-queries.mjs`. Pass `--check` to compare the
+packaged records with fresh compiler output.
 Use `cargo tree -e features -i widget` to trace which packages enabled a
 feature on `widget`, or `cargo tree --target all` to include other platforms.
 Use `cargo check --workspace --all-targets` to type-check the workspace, or
