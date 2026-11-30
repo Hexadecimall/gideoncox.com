@@ -1,3 +1,4 @@
+import { saveCargoLockfile } from './cargo-lockfile.js?v=1';
 import { createStdin } from '../../../editor/runtime/python/stdin.js';
 import { BUILD_CONFIG, CLANG_TARGETS, parseBuildConfig, clangLibraryPaths } from '../../../editor/runtime/compiler/build-settings.js?v=1';
 import { MAX_PROJECT, isLanguageProject, projectFiles, readProjectFile } from './browser-language-server.js?v=project-libs-1';
@@ -8,7 +9,7 @@ const PROGRAMS = new Map([
   ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=clang-project-options-1',
     targets: CLANG_TARGETS }],
   ['browser-zig', { label: 'Zig', worker: '/editor/runtime/compiler/worker.js?v=6', targets: ['wasi'] }],
-  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-build-1', targets: ['wasi', 'clippy', 'cargo-build'] }],
+  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-lock-1', targets: ['wasi', 'clippy', 'cargo-build'] }],
 ]);
 const SESSION_PREFIX = 'browser-run:';
 const MAX_FILE = 2 * 1024 * 1024;
@@ -52,7 +53,7 @@ async function readProject(zed, { cwd: root, script, source, command, target }, 
 
 /** Binary terminal transport backed by a sandboxed WASI worker. */
 class BrowserTaskProcess {
-  constructor(worker, label, onArtifact, onBuild, retainWorker) {
+  constructor(worker, label, onArtifact, onBuild, retainWorker, onLockfile) {
     this.worker = worker;
     this.stdin = createStdin();
     this.decoder = new TextDecoder();
@@ -66,13 +67,20 @@ class BrowserTaskProcess {
     worker.addEventListener('message', ({ data }) => {
       if (this.exitCode !== null) return;
       if (data.chunk instanceof Uint8Array) this.append(data.chunk);
+      else if (data.cargoLockfile && onLockfile) {
+        this.savingLockfile = onLockfile(data.cargoLockfile).catch(error => {
+          this.append(encoder.encode(`\r\nCould not save Cargo.lock: ${error.message ?? error}\r\n`));
+        });
+      }
       else if (data.buildOutput || data.cargoDiagnostics) onBuild?.(data);
       else if (data.artifact instanceof Uint8Array) {
         try { onArtifact(data.artifact); }
         catch (error) { this.fail(error.message); }
       }
       else if (typeof data.code === 'number') {
-        this.finish(data.code, data.ranProgram ? 'Exit code' : 'Build exit code', true);
+        const finish = () => this.finish(data.code, data.ranProgram ? 'Exit code' : 'Build exit code', true);
+        if (this.savingLockfile) this.savingLockfile.then(finish);
+        else finish();
       }
       else if (typeof data.error === 'string') this.fail(data.error);
     }, listenerOptions);
@@ -248,7 +256,7 @@ export class BrowserRunBridge {
       finally { link.remove(); }
       setTimeout(() => URL.revokeObjectURL(url), 30_000);
       process.append(encoder.encode(`Built ${link.download}\r\n`));
-    }, onBuild, retainWorker);
+    }, onBuild, retainWorker, command === 'browser-rust' ? lock => saveCargoLockfile(this.zed, root, lock) : undefined);
     if (command !== 'browser-python') this.compiling = id;
     this.sessions.set(id, process);
     process.append(encoder.encode(`Starting ${program.label}…\r\n`));

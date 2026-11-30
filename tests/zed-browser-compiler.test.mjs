@@ -38,6 +38,7 @@ async function run({ command = 'browser-cc', target = 'wasi', script, files, pro
   let artifactOutput;
   let buildOutput;
   let cargoDiagnostics;
+  let lockfile;
   const result = new Promise((resolve, reject) => {
     globalThis.postMessage = message => {
       if (message.chunk) output += stdout.decode(message.chunk, { stream: true });
@@ -45,12 +46,13 @@ async function run({ command = 'browser-cc', target = 'wasi', script, files, pro
         artifact = message.artifact;
         artifactOutput = output;
       }
+      if (message.cargoLockfile) lockfile = message.cargoLockfile;
       if (message.buildOutput) buildOutput = message.buildOutput;
       if (message.cargoDiagnostics) cargoDiagnostics = message.cargoDiagnostics;
       if (message.error) reject(new Error(message.error));
       if (message.code !== undefined) {
         resolve({ code: message.code, ranProgram: message.ranProgram, output: output + stdout.decode(),
-          artifact, artifactOutput, fetched, buildOutput, cargoDiagnostics });
+          artifact, artifactOutput, fetched, buildOutput, cargoDiagnostics, lockfile });
       }
     };
   });
@@ -317,10 +319,17 @@ test('Cargo Build compiles a library workspace from its manifest without running
   assert.equal(build.code, 0, build.output);
   assert.ok(build.buildOutput.manifests.includes('math/Cargo.toml'));
   assert.ok(!build.ranProgram);
+  assert.equal(build.lockfile.path, 'Cargo.lock');
+  assert.match(new TextDecoder().decode(build.lockfile.bytes), /name = "math"/);
   const invalid = await run({ command: 'browser-rust', target: 'cargo-build', script: 'math/src/lib.rs',
     files: { ...files, 'math/src/lib.rs': 'pub fn double(x: i32) -> i32 { missing(x) }' } });
   assert.notEqual(invalid.code, 0);
   assert.match(invalid.output, /cannot find function/);
+  assert.equal(invalid.lockfile.path, 'Cargo.lock');
+  const again = await run({ command: 'browser-rust', target: 'cargo-build', script: 'math/src/lib.rs',
+    files: { ...files, 'Cargo.lock': build.lockfile.bytes } });
+  assert.equal(again.code, 0, again.output);
+  assert.equal(again.lockfile, undefined);
 });
 
 test('Cargo builds the selected Rust binary with a workspace path dependency', async () => {
@@ -395,12 +404,12 @@ test('Cargo runs build.rs with a writable OUT_DIR and applies its directives', a
     [['generated.rs', 'const MESSAGE: &str = "built in the browser";']]);
 });
 
-function crateTar(name, files) {
+function crateTar(name, files, version) {
   const blocks = [];
   for (const [path, text] of Object.entries(files)) {
     const data = Buffer.from(text);
     const header = Buffer.alloc(512);
-    header.write(`${name}-0.1.0/${path}`, 0);
+    header.write(`${name}-${version}/${path}`, 0);
     header.write('0000644\0', 100);
     header.write(data.length.toString(8).padStart(11, '0') + '\0', 124);
     header.write('00000000001\0', 136);
@@ -416,26 +425,38 @@ function crateTar(name, files) {
 
 test('Cargo checks, unpacks, and compiles direct and transitive sparse registry packages', { timeout: 20000 }, async () => {
   const registry = new Map([['https://index.crates.io/config.json', '{"dl":"https://static.crates.io/crates"}']]);
-  const manifest = name => `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2021"\n`;
-  function publish(name, source, dependency) {
+  const manifest = (name, version = '0.1.0') => `[package]\nname = "${name}"\nversion = "${version}"\nedition = "2021"\n`;
+  function publish(name, source, dependency, version = '0.1.0') {
     const archive = crateTar(name, {
-      'Cargo.toml': manifest(name) + (dependency ? `[dependencies]\n${dependency} = "0.1"\n` : ''),
+      'Cargo.toml': manifest(name, version) + (dependency ? `[dependencies]\n${dependency} = "0.1"\n` : ''),
       'src/lib.rs': source,
-    });
+    }, version);
     const deps = dependency ? [{ name: dependency, req: '^0.1', features: [], optional: false,
       default_features: true, target: null, kind: 'normal', registry: null }] : [];
-    const index = JSON.stringify({ name, vers: '0.1.0', deps, features: {}, yanked: false,
+    const index = JSON.stringify({ name, vers: version, deps, features: {}, yanked: false,
       cksum: createHash('sha256').update(archive).digest('hex') });
-    registry.set(`https://index.crates.io/qa/te/${name}`, index + '\n');
-    registry.set(`https://static.crates.io/crates/${name}/${name}-0.1.0.crate`, archive);
+    const url = `https://index.crates.io/qa/te/${name}`;
+    registry.set(url, (registry.get(url) ?? '') + index + '\n');
+    registry.set(`https://static.crates.io/crates/${name}/${name}-${version}.crate`, archive);
   }
   publish('qatesource', 'pub fn answer() -> u32 { 40 }');
   publish('qateshared', 'pub fn answer() -> u32 { qatesource::answer() + 2 }', 'qatesource');
-  const cargo = await run({ command: 'browser-rust', script: 'src/main.rs', registry, files: {
+  const files = {
     'Cargo.toml': manifest('cargo-browser-test') + '[dependencies]\nqateshared = "0.1"\n',
     'src/main.rs': 'fn main() { println!("crate answer: {}", qateshared::answer()); }',
-  } });
+  };
+  const options = { command: 'browser-rust', script: 'src/main.rs', registry, files };
+  const cargo = await run(options);
   assert.equal(cargo.code, 0, cargo.output);
   assert.match(cargo.output, /crate answer: 42/);
   assert.equal(cargo.fetched.has('qatesource-0.1.0.crate'), true);
+  publish('qatesource', 'pub fn answer() -> u32 { 100 }', undefined, '0.1.1');
+  const pinned = await run({ ...options, files: { ...files, 'Cargo.lock': cargo.lockfile.bytes } });
+  assert.equal(pinned.code, 0, pinned.output);
+  assert.match(pinned.output, /crate answer: 42/);
+  assert.equal(pinned.fetched.has('qatesource-0.1.1.crate'), false);
+  assert.equal(pinned.lockfile, undefined);
+  const fresh = await run(options);
+  assert.equal(fresh.code, 0, fresh.output);
+  assert.match(fresh.output, /crate answer: 102/);
 });

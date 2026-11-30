@@ -233,12 +233,17 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-build-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-lock-1');
   const manifest = findCargoManifest(project.dir, source);
+  const onLockfile = (path, bytes) => {
+    const original = job.files.find(([name]) => name === `${job.cwd}/${path}`)?.[1];
+    if (original?.length === bytes.length && bytes.every((byte, index) => byte === original[index])) return;
+    postMessage({ cargoLockfile: { path, bytes, original } });
+  };
   if (job.target === 'clippy') {
     print(output, `Checking ${manifest ?? source} with Clippy`);
     const { code, diagnostics, buildOutput } = manifest
-      ? await compileCargo(project.dir, manifest, source, output, { clippy: true })
+      ? await compileCargo(project.dir, manifest, source, output, { clippy: true, onLockfile })
       : await checkRustFile(project.dir, source, output);
     const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
     postMessage({ diagnosticSource: 'clippy', cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics),
@@ -249,7 +254,7 @@ async function rustBuild(job, settings, output) {
     print(output, `Building ${manifest} with Cargo`);
     const buildOnly = job.target === 'cargo-build';
     const { code, binary, executable, buildOutput, diagnostics } =
-      await compileCargo(project.dir, manifest, source, output, { buildOnly });
+      await compileCargo(project.dir, manifest, source, output, { buildOnly, onLockfile });
     const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
     postMessage({ cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics ?? []) });
     if (code) return { code };

@@ -313,7 +313,7 @@ export async function checkRustFile(directory, source, output) {
   return { code: result.code, diagnostics };
 }
 
-export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false } = {}) {
+export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, onLockfile } = {}) {
   const [cargoModule, compiler] = await Promise.all([
     loadModule('cargo.wasm.gz'), loadRustToolchain(clippy ? CLIPPY : undefined),
   ]);
@@ -359,14 +359,11 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     return { code, stdout: stdout.take() };
   };
 
-  let selected;
-  if (!clippy && !buildOnly) {
-    const metadata = await cargo(['metadata', '--no-deps', '--format-version', '1']);
-    if (metadata.code) return { code: metadata.code };
-    const project = messages(metadata.stdout).find(entry => Array.isArray(entry.packages));
-    if (!project) throw new Error('Cargo did not return workspace metadata.');
-    selected = packageTarget(project, path, `${PROJECT}/${source}`);
-  }
+  const metadata = await cargo(['metadata', '--no-deps', '--format-version', '1']);
+  if (metadata.code) return { code: metadata.code };
+  const project = messages(metadata.stdout).find(entry => Array.isArray(entry.packages));
+  if (!project) throw new Error('Cargo did not return workspace metadata.');
+  const selected = clippy || buildOnly ? undefined : packageTarget(project, path, `${PROJECT}/${source}`);
   const build = await cargo([
     clippy ? 'check' : 'build',
     ...(selected ? ['--package', selected.pkg.name, '--bin', selected.target.name] : []), '--target', TARGET,
@@ -380,6 +377,11 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     } else if (selected && message.reason === 'compiler-artifact' && message.target.src_path === selected.target.src_path) {
       executable = message.executable;
     }
+  }
+  const lockPath = `${project.workspace_root}/Cargo.lock`;
+  if (lockPath.startsWith(PROJECT + '/')) {
+    const bytes = lookup(root, lockPath)?.data;
+    if (bytes) onLockfile?.(lockPath.slice(PROJECT.length + 1), bytes);
   }
   if (build.code) return { code: build.code, diagnostics };
   const buildOutput = buildScriptOutput(root, cargoMessages);

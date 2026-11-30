@@ -4,7 +4,7 @@ import { installNativeHost } from './native-host.js?v=git-remotes-1';
 import { BrowserPython } from './browser-python.js?v=workspace-ready-1';
 import { BrowserClangd } from './browser-clangd.js?v=webkit-startup-2';
 import { BrowserRust } from './browser-rust.js?v=webkit-startup-2';
-import { BrowserRunBridge } from './browser-run.js?v=cargo-build-1';
+import { BrowserRunBridge } from './browser-run.js?v=cargo-lock-1';
 import { BrowserGit } from './browser-git.js?v=git-stash-1';
 import { openBrowserDatabase } from './browser-database.js?v=history-1';
 

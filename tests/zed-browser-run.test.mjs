@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { saveCargoLockfile } from '../assets/js/zed/cargo-lockfile.js';
 import { BrowserRunBridge } from '../assets/js/zed/browser-run.js';
 import { createStdin, makeStdinReader } from '../editor/runtime/python/stdin.js';
 
@@ -347,4 +348,26 @@ test('requested C libraries are included before optional files and may exceed th
   assert.deepEqual(reads, [config, library]);
   assert.deepEqual(files.map(([path]) => path), [script, config, library]);
   assert.equal(files[2][1], bytes);
+});
+
+test('Cargo lockfile writes preserve changes made since the build snapshot', async () => {
+  const root = '/home/web/sample';
+  const path = root + '/Cargo.lock';
+  const files = new Map([[root + '/Cargo.toml', encode('[workspace]')]]);
+  const zed = {
+    list_browser_paths: async () => JSON.stringify([...files.keys()].map(path => ({ path }))),
+    read_browser_file: async path => files.get(path),
+    write_browser_file: async (path, bytes) => files.set(path, bytes),
+  };
+  const lock = { path: 'Cargo.lock', bytes: encode('first') };
+  await saveCargoLockfile(zed, root, lock);
+  assert.equal(decode(files.get(path)), 'first');
+  const changed = { ...lock, original: lock.bytes, bytes: encode('second') };
+  files.set(path, encode('concurrent edit'));
+  await assert.rejects(saveCargoLockfile(zed, root, changed), /changed during the build/);
+  assert.equal(decode(files.get(path)), 'concurrent edit');
+  files.delete(path);
+  await assert.rejects(saveCargoLockfile(zed, root, changed), /changed during the build/);
+  assert.equal(files.has(path), false);
+  await assert.rejects(saveCargoLockfile(zed, root, { ...lock, path: '../Cargo.lock' }), /Invalid workspace/);
 });
