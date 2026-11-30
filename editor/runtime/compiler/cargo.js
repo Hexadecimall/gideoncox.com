@@ -322,7 +322,7 @@ function buildScriptOutput(root, cargoMessages) {
 
 function compilerWorkspace(directory, sysroot) {
   return new Directory(new Map([
-    ['workspace', directory], ['sysroot', sysroot.dir], ['build', new Directory(new Map())],
+    ['workspace', directory], ['sysroot', sysroot?.dir ?? new Directory(new Map())], ['build', new Directory(new Map())],
     ['tmp', new Directory(new Map())], ['cargo-home', new Directory(new Map())],
   ]));
 }
@@ -345,10 +345,21 @@ export async function checkRustFile(directory, source, output) {
 
 export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, dependencyEdit, testArgs, runTest, onLockfile } = {}) {
   const testOptions = runTest ? testArguments(testArgs) : [];
-  const [cargoModule, compiler] = await Promise.all([
-    loadModule('cargo.wasm.gz'), loadRustToolchain(clippy ? CLIPPY : undefined),
+  const loadCompiler = () => loadRustToolchain(clippy ? CLIPPY : undefined);
+  // Preload in parallel for builds. Manifest edits and help usually need only Cargo.
+  const needsBuild = !dependencyEdit && testOptions[0] !== '--help';
+  const [cargoModule, preloaded] = await Promise.all([
+    loadModule('cargo.wasm.gz'), needsBuild ? loadCompiler() : undefined,
   ]);
-  const root = compilerWorkspace(directory, compiler.sysroot);
+  const root = compilerWorkspace(directory, preloaded?.sysroot);
+  let deferredCompiler;
+  function compilerForSpawn() {
+    if (preloaded) return preloaded;
+    return deferredCompiler ??= loadCompiler().then(compiler => {
+      root.contents.set('sysroot', compiler.sysroot.dir);
+      return compiler;
+    });
+  }
   // Cargo resolves executable paths in its filesystem before calling the worker's spawn hook.
   if (runTest) writeFile(root, TEST_RUNNER, [], true);
   writeFile(root, CARGO, [], true);
@@ -360,7 +371,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   let testLibrary;
   let hostLibraries;
   const loadHostLibraries = () => hostLibraries ??= loadArchive('rust-host-sysroot.tar.gz').then(archive => {
-    for (const [name, bytes] of archive) writeFile(compiler.sysroot.dir, '/' + name, bytes, true);
+    for (const [name, bytes] of archive) writeFile(root.contents.get('sysroot'), '/' + name, bytes, true);
   });
 
   const cargo = async ([subcommand, ...args]) => {
@@ -386,6 +397,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
             return { code, stdout: [], stderr: [] };
           }
           if (request.program === RUSTC) {
+            const compiler = await compilerForSpawn();
             // Keep dependency compilation and Cargo's probes in upstream
             // clippy-driver's rustc mode so a check loads only one compiler.
             const lint = clippy && rustcOption(request.args, '--target') === TARGET

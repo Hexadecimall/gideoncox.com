@@ -594,6 +594,8 @@ test('Cargo adds and removes a renamed local dev dependency from a package subdi
     '--dev', '--path', '../../local crates/widget', '--rename', 'tool', '--no-default-features', '--features=answer',
   ] });
   assert.equal(add.code, 0, add.output);
+  assert.equal(add.fetched.has('rustc.wasm.gz'), false);
+  assert.equal(add.fetched.has('rust-sysroot.tar.gz'), false);
   const manifest = new TextDecoder().decode(add.manifestEdit.cargoManifest.bytes);
   assert.match(manifest, /\[dev-dependencies\]/);
   assert.match(manifest, /tool = .*path = "\.\.\/local crates\/widget"/);
@@ -605,6 +607,8 @@ test('Cargo adds and removes a renamed local dev dependency from a package subdi
   assert.match(tests.output, /feature_enabled \.\.\. ok/);
   const remove = await run({ ...job, target: 'cargo-remove', programArgs: ['--dev', 'tool'] });
   assert.equal(remove.code, 0, remove.output);
+  assert.equal(remove.fetched.has('rustc.wasm.gz'), false);
+  assert.equal(remove.fetched.has('rust-sysroot.tar.gz'), false);
   assert.doesNotMatch(new TextDecoder().decode(remove.manifestEdit.cargoManifest.bytes), /tool =/);
   await assert.rejects(run({ ...job, target: 'cargo-add', programArgs: ['--path=../../../elsewhere'] }), /outside the open project/);
 });
