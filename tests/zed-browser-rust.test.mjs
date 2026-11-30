@@ -130,3 +130,35 @@ test('registry locations open the compiled crate version on demand and preserve 
   service.publishRegistry(root, '/workspace', { libraries: [], links: [] });
   assert.equal(service.snapshotsFor(root).length, 0);
 });
+
+test('restoring registry sources requires matching Cargo inputs and Rust toolchain versions', async () => {
+  const { cargoFingerprint } = await import('../editor/runtime/rust/registry-cache.js');
+  const versions = Object.fromEntries(['cargo.wasm.gz', 'rustc.wasm.gz', 'clippy-driver.wasm.gz',
+    'rust-sysroot.tar.gz', 'rust-host-sysroot.tar.gz'].map(name => [name, 'a'.repeat(64)]));
+  const manifest = ['Cargo.toml', '[dependencies]\nitoa="1"'];
+  const files = fileMap(Object.fromEntries([manifest, ['src/lib.rs', ''], ['.cargo/config', '']]));
+  const lock = [root + '/Cargo.lock', bytes.encode('version = 4')];
+  const built = await cargoFingerprint(root, files, lock, versions);
+  const persisted = new Map([lock, ...files]);
+  persisted.set(root + '/src/lib.rs', bytes.encode('pub fn foo() {}'));
+  assert.equal(await cargoFingerprint(root, persisted, undefined, versions), built);
+  for (const [path, contents] of [['Cargo.toml', ''], ['Cargo.lock', 'version=3'], ['.cargo/config', 'other'],
+    ['member/Cargo.toml', ''], ['.cargo/config.toml', '']]) {
+    const changed = new Map(persisted).set(root + '/' + path, bytes.encode(contents));
+    assert.notEqual(await cargoFingerprint(root, changed, undefined, versions), built);
+  }
+  assert.notEqual(await cargoFingerprint(root, persisted, undefined, {
+    ...versions, 'rustc.wasm.gz': 'b'.repeat(64),
+  }), built);
+  const workspaces = fileMap({
+    'first/Cargo.toml': '', 'first/Cargo.lock': 'first', 'second/Cargo.toml': '',
+    'shared/Cargo.toml': '', '.cargo/config.toml': '',
+  });
+  const firstKey = () => cargoFingerprint(root, workspaces, undefined, versions, root + '/first', [root + '/shared/Cargo.toml']);
+  const first = await firstKey();
+  workspaces.set(root + '/second/Cargo.lock', bytes.encode('unrelated'));
+  assert.equal(await firstKey(), first);
+  workspaces.set(root + '/shared/Cargo.toml', bytes.encode('changed path dependency'));
+  assert.notEqual(await firstKey(), first);
+
+});

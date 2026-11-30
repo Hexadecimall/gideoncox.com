@@ -155,6 +155,7 @@ class BrowserLspProcess {
     this.worker = worker;
     this.bindWorker(worker);
     worker.postMessage({ type: 'start', root: this.root, files, ...runtime });
+    this.onProjectSnapshot?.(files);
   }
 
   read() {
@@ -264,6 +265,7 @@ export class BrowserLanguageServer {
     const id = this.prefix + crypto.randomUUID();
     const process = new BrowserLspProcess(this.zed, options.cwd, this.makeWorker, this.command,
       this.initializeOptions, this.includePath, this.formatConfigFiles);
+    if (this.restoreProject) process.onProjectSnapshot = files => this.restoreProject(process, files);
     this.running.set(id, process);
     process.start(this.prepareRuntime).catch(error => process.close(1, error?.message ?? String(error)));
     return { id, pid: 0 };

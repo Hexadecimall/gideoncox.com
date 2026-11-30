@@ -235,15 +235,27 @@ async function rustBuild(job, settings, output) {
   const source = relative(job.cwd, job.script);
   const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-analysis-1');
   const manifest = findCargoManifest(project.dir, source);
+  let resolvedLock;
   const onLockfile = (path, bytes) => {
+    resolvedLock = [job.cwd + '/' + path, bytes];
     const original = job.files.find(([name]) => name === `${job.cwd}/${path}`)?.[1];
     if (original?.length === bytes.length && bytes.every((byte, index) => byte === original[index])) return;
     postMessage({ cargoLockfile: { path, bytes, original } });
   };
+  async function buildCargo(options) {
+    const result = await compileCargo(project.dir, manifest, source, output, { ...options, onLockfile });
+    if (result.buildOutput) {
+      try {
+        const { saveRegistry } = await import('../rust/registry-cache.js?v=1');
+        await saveRegistry(job.cwd, job.files, resolvedLock, result.buildOutput);
+      } catch { /* Cargo and the running language server still work without persistent storage. */ }
+    }
+    return result;
+  }
   if (job.target === 'clippy') {
     print(output, `Checking ${manifest ?? source} with Clippy`);
     const { code, diagnostics, buildOutput } = manifest
-      ? await compileCargo(project.dir, manifest, source, output, { clippy: true, onLockfile })
+      ? await buildCargo({ clippy: true })
       : await checkRustFile(project.dir, source, output);
     const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
     postMessage({ diagnosticSource: 'clippy', cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics),
@@ -254,7 +266,7 @@ async function rustBuild(job, settings, output) {
     print(output, `Building ${manifest} with Cargo`);
     const buildOnly = job.target === 'cargo-build';
     const { code, binary, executable, buildOutput, diagnostics } =
-      await compileCargo(project.dir, manifest, source, output, { buildOnly, onLockfile });
+      await buildCargo({ buildOnly });
     const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
     postMessage({ cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics ?? []) });
     if (code) return { code };

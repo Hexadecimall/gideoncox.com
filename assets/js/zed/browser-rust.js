@@ -1,4 +1,6 @@
-import { BrowserLanguageServer } from './browser-language-server.js?v=cargo-analysis-1';
+import { BrowserLanguageServer } from './browser-language-server.js?v=rust-cache-1';
+
+import { isCargoInput, restoreRegistries } from '../../../editor/runtime/rust/registry-cache.js?v=1';
 
 const MAX_GENERATED_BYTES = 8 * 1024 * 1024;
 const MAX_BUILD_PACKAGES = 32;
@@ -7,13 +9,25 @@ export class BrowserRust extends BrowserLanguageServer {
   constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=cargo-analysis-1', { type: 'module' }), checkOnSave) {
     super(zed, {
       command: 'rust-analyzer', makeWorker,
-      includePath: path => /\.(?:rs|toml|json|md|txt)$/.test(path),
+      includePath: path => isCargoInput(path) || /\.(?:rs|toml|json|md|txt)$/.test(path),
       formatConfigFiles: ['.rustfmt.toml', 'rustfmt.toml', 'Cargo.toml'],
     });
     this.buildOutputs = new Map();
     this.cargoChecks = new Map();
     this.registries = new Map();
+    this.buildRevision = 0;
     this.checkOnSave = checkOnSave;
+  }
+
+  async restoreProject(server, files) {
+    const revision = this.buildRevision;
+    try {
+      const inputs = files.filter(([path]) => isCargoInput(path));
+      await restoreRegistries(server.root, inputs, (root, workspace, registry) => {
+        if (server.exitCode !== null || this.buildRevision !== revision) return;
+        this.publishRegistry(root, workspace, registry);
+      });
+    } catch { /* A missing cache leaves rust-analyzer's local project available. */ }
   }
 
   async processOpen(options) {
@@ -104,6 +118,7 @@ export class BrowserRust extends BrowserLanguageServer {
 
   publishBuild(root, { manifests, packages, workspace, registry }) {
     if (registry && (workspace === '/workspace' || workspace?.startsWith('/workspace/'))) {
+      this.buildRevision++;
       this.publishRegistry(root, workspace, registry);
     }
     const changed = new Set();

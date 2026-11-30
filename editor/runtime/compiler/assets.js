@@ -1,13 +1,10 @@
+import { compilerManifest } from './manifest.js';
+
 const CACHE = 'zed-compiler-assets-v1';
 const decoder = new TextDecoder();
-let manifest;
 
 async function asset(name, consume) {
-  manifest ??= fetch(new URL('./manifest.json', import.meta.url), { cache: 'no-cache' }).then(response => {
-    if (!response.ok) throw new Error('Could not load the compiler manifest.');
-    return response.json();
-  });
-  const hash = (await manifest)[name];
+  const hash = (await compilerManifest())[name];
   if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error(`Missing compiler asset ${name}.`);
   const url = new URL(`./${name}?v=${hash}`, import.meta.url);
   const cache = await globalThis.caches?.open(CACHE).catch(() => undefined);
