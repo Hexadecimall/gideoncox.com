@@ -14,7 +14,7 @@ const TARGET = 'wasm32-wasip1';
 const HOST = 'wasm32-wasip1-threads';
 const CARGO = '/toolchain/bin/cargo';
 const RUSTC = '/toolchain/bin/rustc';
-const TEST_RUNNER = '/toolchain/bin/wasi-test';
+const WASI_RUNNER = '/toolchain/bin/wasi-runner';
 const CLIPPY = 'clippy-driver.wasm.gz';
 const REGISTRY_SOURCE = '/cargo-home/registry/src/';
 const ENCODER = new TextEncoder();
@@ -377,11 +377,12 @@ export async function checkRustFile(directory, source, output) {
   return { code: result.code, diagnostics };
 }
 
-export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, checkOnly = false, buildArgs = [], treeArgs, updateArgs, dependencyEdit, testArgs, runTest, onLockfile, recordCompilerQuery } = {}) {
-  const options = runTest ? testArguments(testArgs) : buildArguments(buildArgs);
+export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, checkOnly = false, buildArgs = [], treeArgs, updateArgs, dependencyEdit, task, onLockfile, recordCompilerQuery } = {}) {
+  const options = task?.command === 'test' ? testArguments(task.args) : task?.args ?? buildArguments(buildArgs);
   const loadCompiler = () => loadRustToolchain(clippy ? CLIPPY : undefined);
-  // Preload in parallel for builds. Manifest edits and help usually need only Cargo.
-  const needsBuild = !dependencyEdit && !treeArgs && !updateArgs && options[0] !== '--help';
+  // Let Cargo resolve run targets and enforce the lockfile before loading rustc.
+  const needsBuild = task?.command !== 'run' && !dependencyEdit && !treeArgs && !updateArgs
+    && options[0] !== '--help' && options[0] !== '-h';
   const [cargoModule, preloaded] = await Promise.all([
     loadModule('cargo.wasm.gz'), needsBuild ? loadCompiler() : undefined,
   ]);
@@ -395,7 +396,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     });
   }
   // Cargo resolves executable paths in its filesystem before calling the worker's spawn hook.
-  if (runTest) writeFile(root, TEST_RUNNER, [], true);
+  if (task) writeFile(root, WASI_RUNNER, [], true);
   writeFile(root, CARGO, [], true);
   writeFile(root, RUSTC, [], true);
   const path = `${PROJECT}/${manifest}`;
@@ -408,6 +409,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     for (const [name, bytes] of archive) writeFile(root.contents.get('sysroot'), '/' + name, bytes, true);
   });
 
+  let invocation;
   let queryTable;
   async function compilerReply(request) {
     // Release packaging records these replies from the same WASI driver. Custom
@@ -455,21 +457,31 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     const stderr = cargoTerminalOutput(output);
     const code = await runRustTool({
       wasmModule: cargoModule, args: [CARGO, subcommand, '--manifest-path', path, ...args],
-      env: runTest ? [...CARGO_ENV, `CARGO_TARGET_WASM32_WASIP1_RUNNER=${TEST_RUNNER}`] : CARGO_ENV,
+      env: task ? [...CARGO_ENV, `CARGO_TARGET_WASM32_WASIP1_RUNNER=${WASI_RUNNER}`] : CARGO_ENV,
       directories: [mount('.', directory), mount('/', root)], stdout: writeStdout ?? stdout.write,
       stderr: stderr.write,
       spawn: async request => {
         try {
           if (request.kind === 'registry') return await registry.begin(request);
           if (request.kind === 'registry-chunk') return registry.chunk(request);
-          if (runTest && request.program === TEST_RUNNER) {
-            const [binaryPath, ...args] = request.args;
+          if (task && request.program === WASI_RUNNER) {
+            const [program, ...args] = request.args;
+            // Cargo run may spell its artifact relative to the WASI process root.
+            const binaryPath = program?.startsWith('build/') ? '/' + program : program;
             const binary = binaryPath?.startsWith(BUILD + '/') && lookup(root, binaryPath)?.data;
-            const cwd = request.cwd || PROJECT;
-            const directory = (cwd === PROJECT || cwd.startsWith(PROJECT + '/')) && lookup(root, cwd);
-            if (!binary?.length || !(directory instanceof Directory)) return failure('Invalid Cargo test executable or directory.');
-            const mounts = () => [mount('.', directory), mount(PROJECT, lookup(root, PROJECT))];
-            const code = await runTest(binary, binaryPath, args, mounts, request.env);
+            const cwd = task.cwd ?? (request.cwd || PROJECT);
+            if (cwd !== PROJECT && !cwd.startsWith(PROJECT + '/')) return failure('Invalid Cargo working directory.');
+            // Empty terminal directories have no entries in the project snapshot.
+            const workingDirectory = lookup(root, cwd) ?? (task.cwd && new Directory(new Map()));
+            if (!binary?.length || !(workingDirectory instanceof Directory)) return failure('Invalid Cargo executable or directory.');
+            const mounts = () => [mount('.', workingDirectory), mount(PROJECT, directory)];
+            if (task.command === 'run') {
+              // Cargo hands off a single executable. Finish processing compiler
+              // diagnostics before starting it and let its exit code reach the shell.
+              invocation = { binary, name: binaryPath, args, mounts, env: request.env };
+              return { code: 0, stdout: [], stderr: [] };
+            }
+            const code = await task.execute(binary, binaryPath, args, mounts, request.env);
             return { code, stdout: [], stderr: [] };
           }
           if (request.program === RUSTC) return await compilerReply(request);
@@ -481,8 +493,8 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     return { code, stdout: stdout?.take() };
   };
 
-  if (options[0] === '--help' || (treeArgs ?? updateArgs)?.some(arg => arg === '--help' || arg === '-h')) {
-    const subcommand = treeArgs ? 'tree' : updateArgs ? 'update' : runTest ? 'test' : checkOnly ? 'check' : 'build';
+  if (options[0] === '--help' || options[0] === '-h' || (treeArgs ?? updateArgs)?.some(arg => arg === '--help' || arg === '-h')) {
+    const subcommand = task?.command ?? (treeArgs ? 'tree' : updateArgs ? 'update' : checkOnly ? 'check' : 'build');
     return cargo([subcommand, '--help'], bytes => output.write(bytes));
   }
   const metadata = await cargo(['metadata', '--no-deps', '--format-version', '1']);
@@ -519,8 +531,8 @@ export async function compileCargo(directory, manifest, source, output, { clippy
       lockfile: lock && { path: (project.workspace_root + '/Cargo.lock').slice(PROJECT.length + 1), bytes: lock },
     };
   }
-  const selected = buildOnly || runTest ? undefined : packageTarget(project, path, `${PROJECT}/${source}`, { check: clippy });
-  const command = runTest ? ['test'] : clippy || checkOnly ? ['check'] : selected?.kind === 'test' ? ['test', '--no-run'] : ['build'];
+  const selected = buildOnly || task ? undefined : packageTarget(project, path, `${PROJECT}/${source}`, { check: clippy });
+  const command = task ? [task.command] : clippy || checkOnly ? ['check'] : selected?.kind === 'test' ? ['test', '--no-run'] : ['build'];
   const build = await cargo([
     ...command,
     ...(selected ? ['--package', selected.pkg.name, '--' + selected.kind, selected.target.name] : []), '--target', TARGET,
@@ -529,6 +541,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   ]);
   let executable;
   const cargoMessages = messages(build.stdout);
+  if (task?.command === 'run' && build.stdout.length && !cargoMessages.length) output.write(build.stdout);
   for (const message of cargoMessages) {
     if (message.reason === 'compiler-message' && message.message.rendered) {
       output.write(ENCODER.encode(message.message.rendered));
@@ -543,7 +556,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   const buildOutput = buildScriptOutput(root, cargoMessages);
   buildOutput.registry = analysis.snapshot(cargoMessages, path => lookup(root, path));
   buildOutput.workspace = project.workspace_root;
-  if (clippy || !selected) return { code: 0, diagnostics, buildOutput };
+  if (clippy || !selected) return { code: 0, diagnostics, buildOutput, invocation };
   const binary = executable?.startsWith(BUILD + '/') && lookup(root, executable)?.data;
   if (!binary?.length) throw new Error('Cargo produced no WebAssembly executable.');
   // Cargo launches tests in the member's directory. Compiled manifest paths stay absolute.

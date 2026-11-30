@@ -515,6 +515,23 @@ test('Cargo runs example targets and respects virtual workspace defaults', async
   const example = await run({ command: 'browser-rust', script: 'app/samples/demo.rs', files, programArgs: ['two words'] });
   assert.equal(example.code, 7, example.output);
   assert.match(example.output, /example 42 two words/);
+  const terminal = { command: 'browser-rust', target: 'cargo-run', script: 'Cargo.toml', files };
+  const help = await run({ ...terminal, programArgs: ['-h'] });
+  assert.equal(help.code, 0, help.output);
+  assert.match(help.output, /cargo run/);
+  assert.equal(help.fetched.has('rustc.wasm.gz'), false);
+  const missingLock = await run({ ...terminal, programArgs: ['--locked'] });
+  assert.equal(missingLock.code, 101, missingLock.output);
+  assert.equal(missingLock.ranProgram, undefined);
+  assert.equal(missingLock.lockfile, undefined);
+  assert.equal(missingLock.fetched.has('rustc.wasm.gz'), false);
+  const selected = await run({ ...terminal, files: { ...files, 'Cargo.lock': example.lockfile.bytes },
+    programArgs: ['--locked', '-p', 'app', '--example', 'demo', '--', 'two words'] });
+  assert.equal(selected.code, 7, selected.output);
+  assert.equal(selected.ranProgram, true);
+  assert.match(selected.output, /example 42 two words/);
+  assert.doesNotMatch(selected.output, /never executed/);
+  assert.ok(selected.buildOutput);
   const workspace = await run({ command: 'browser-rust', script: 'Cargo.toml', files });
   assert.equal(workspace.code, 0, workspace.output);
   assert.match(workspace.output, /default binary/);

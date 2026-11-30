@@ -120,6 +120,10 @@ Use `cargo check --workspace --all-targets` to type-check the workspace, or
 `cargo build -p widget --features tracing` to build one package with a feature enabled.
 Run `cargo build`, `cargo clippy`, or
 `cargo run -- "two words"` from a package directory or one of its subdirectories.
+Cargo run selects packages, binaries, examples, profiles, and features using Cargo's
+own options. For example, `cargo run --locked -p app --example demo -- "two words"`
+uses the existing lockfile and passes one argument to the example. The program
+runs from the terminal's current directory.
 The terminal uses the nearest manifest and sets `$?` to the task's exit code.
 Edit dependencies with **Run and Build → Open or Create Cargo.toml**.
 

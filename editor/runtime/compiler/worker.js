@@ -243,7 +243,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-update-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-run-1');
   const manifest = findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -294,31 +294,35 @@ async function rustBuild(job, settings, output) {
     const checkOnly = job.target === 'cargo-check';
     print(output, `${checkOnly ? 'Checking' : 'Building'} ${manifest} with Cargo`);
     const buildOnly = checkOnly || job.target === 'cargo-build';
-    const runTest = job.target === 'cargo-test' ? async (binary, name, args, mounts, env) => {
-      const result = await runProgram(binary, name, args, project, output, job.stdin, mounts, env);
-      return result.code;
-    } : undefined;
-    const { code, binary, executable, testMounts, buildOutput, diagnostics } =
-      await buildCargo({ buildOnly, checkOnly, buildArgs: buildOnly ? job.programArgs : undefined,
-        runTest, testArgs: job.programArgs ?? [] });
+    const isRun = job.target === 'cargo-run' || (job.target === 'wasi' && job.cargoDirectory);
+    let task;
+    if (isRun) {
+      task = {
+        command: 'run',
+        // Older terminal sessions send only application arguments with the WASI target.
+        args: job.target === 'wasi' ? ['--', ...(settings.args ?? [])] : job.programArgs ?? [],
+        cwd: job.cargoDirectory && job.cargoDirectory !== job.cwd
+          ? '/workspace/' + relative(job.cwd, job.cargoDirectory) : '/workspace',
+      };
+    } else if (job.target === 'cargo-test') {
+      task = {
+        command: 'test', args: job.programArgs ?? [],
+        execute: async (binary, name, args, mounts, env) =>
+          (await runProgram(binary, name, args, project, output, job.stdin, mounts, env)).code,
+      };
+    }
+    const { code, binary, executable, testMounts, buildOutput, diagnostics, invocation } =
+      await buildCargo({ buildOnly, checkOnly, buildArgs: buildOnly ? job.programArgs : undefined, task });
     const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
     postMessage({ cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics ?? []) });
-    if (code) return { code };
-    postMessage({ buildOutput });
-    if (buildOnly || runTest) return { code };
-    if (job.cargoDirectory) {
-      const invocation = new PreopenDirectory('.', new Map());
-      const segments = job.cargoDirectory === job.cwd ? [] : relative(job.cwd, job.cargoDirectory).split('/');
-      let directory = project.dir;
-      for (const segment of segments) directory = directory?.contents.get(segment);
-      invocation.dir = directory ?? new Directory(new Map()); // Empty directories have no snapshot entries.
-      const workspace = new PreopenDirectory('/workspace', new Map());
-      workspace.dir = project.dir;
-      return runProgram(binary, executable, settings.args, invocation, output, job.stdin, () => [invocation, workspace]);
+    if (buildOutput) postMessage({ buildOutput });
+    if (invocation) {
+      return runProgram(invocation.binary, invocation.name, invocation.args, project, output, job.stdin, invocation.mounts, invocation.env);
     }
+    if (code || buildOnly || task) return { code };
     return runProgram(binary, executable, settings.args ?? [], project, output, job.stdin, testMounts);
   }
-  if (['cargo-build', 'cargo-check', 'cargo-test'].includes(job.target)) throw new Error('No Cargo.toml in this file’s project.');
+  if (['cargo-build', 'cargo-check', 'cargo-test', 'cargo-run'].includes(job.target)) throw new Error('No Cargo.toml in this file’s project.');
   const { compileRust } = await import('./rustc.js?v=worker-lifetime-1');
   print(output, `Compiling ${source}`);
   const { code, binary } = await compileRust(project.dir, source, output);
