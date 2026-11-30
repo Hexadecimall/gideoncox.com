@@ -9,7 +9,7 @@ const PROGRAMS = new Map([
   ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=clang-project-options-1',
     targets: CLANG_TARGETS }],
   ['browser-zig', { label: 'Zig', worker: '/editor/runtime/compiler/worker.js?v=6', targets: ['wasi'] }],
-  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-shell-1', targets: ['wasi', 'clippy', 'cargo-build'] }],
+  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-test-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test'] }],
 ]);
 const SESSION_PREFIX = 'browser-run:';
 const MAX_FILE = 2 * 1024 * 1024;
@@ -53,7 +53,7 @@ async function readProject(zed, { cwd: root, script, source, command, target }, 
 
 /** Binary terminal transport backed by a sandboxed WASI worker. */
 class BrowserTaskProcess {
-  constructor(worker, label, onArtifact, onBuild, retainWorker, onLockfile, onManifest) {
+  constructor(worker, label, onArtifact, onBuild, retainWorker, onLockfile, onManifest, exitLabel) {
     this.worker = worker;
     this.stdin = createStdin();
     this.decoder = new TextDecoder();
@@ -81,7 +81,7 @@ class BrowserTaskProcess {
         catch (error) { this.fail(error.message); }
       }
       else if (typeof data.code === 'number') {
-        const finish = () => this.finish(data.code, data.ranProgram ? 'Exit code' : 'Build exit code', true);
+        const finish = () => this.finish(data.code, data.ranProgram ? 'Exit code' : exitLabel, true);
         if (this.savingProjectFiles) this.savingProjectFiles.then(finish);
         else finish();
       }
@@ -186,7 +186,7 @@ export class BrowserRunBridge {
   }
 
   async openCargo({ root, cwd, script, action, programArgs, crates }) {
-    const targets = { build: 'cargo-build', run: 'wasi', clippy: 'clippy', add: 'cargo-add', remove: 'cargo-remove' };
+    const targets = { build: 'cargo-build', run: 'wasi', test: 'cargo-test', clippy: 'clippy', add: 'cargo-add', remove: 'cargo-remove' };
     const source = await readProjectFile(this.zed, script);
     return this.start({
       root, cwd: root, script, source, command: 'browser-rust', target: targets[action],
@@ -274,7 +274,7 @@ export class BrowserRunBridge {
       finally { link.remove(); }
       setTimeout(() => URL.revokeObjectURL(url), 30_000);
       process.append(encoder.encode(`Built ${link.download}\r\n`));
-    }, onBuild, retainWorker, saveLock, saveManifest);
+    }, onBuild, retainWorker, saveLock, saveManifest, target === 'cargo-test' ? 'Test exit code' : 'Build exit code');
     if (command !== 'browser-python') this.compiling = id;
     this.sessions.set(id, process);
     process.append(encoder.encode(`Starting ${program.label}…\r\n`));

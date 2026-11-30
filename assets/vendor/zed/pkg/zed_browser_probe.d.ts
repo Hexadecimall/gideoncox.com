@@ -53,6 +53,7 @@ export interface InitOutput {
     readonly malloc: (a: number) => number;
     readonly realloc: (a: number, b: number) => number;
     readonly wasm_thread_entry_point: (a: number) => void;
+    readonly lma_worker_event: (a: number, b: number, c: number, d: number) => void;
     readonly editor_text: (a: number) => void;
     readonly list_browser_paths: () => number;
     readonly list_files: () => number;
@@ -68,7 +69,6 @@ export interface InitOutput {
     readonly workspace_has_dirty_buffers: () => number;
     readonly workspace_ready: () => number;
     readonly write_browser_file: (a: number, b: number, c: number, d: number) => number;
-    readonly lma_worker_event: (a: number, b: number, c: number, d: number) => void;
     readonly rust_zstd_wasm_shim_calloc: (a: number, b: number) => number;
     readonly rust_zstd_wasm_shim_free: (a: number) => void;
     readonly rust_zstd_wasm_shim_malloc: (a: number) => number;
@@ -97,7 +97,7 @@ export interface InitOutput {
     readonly iswpunct: (a: number) => number;
     readonly iswupper: (a: number) => number;
     readonly iswxdigit: (a: number) => number;
-    readonly __wasm_bindgen_func_elem_180155: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly __wasm_bindgen_func_elem_181233: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly __wasm_bindgen_func_elem_71739: (a: number, b: number, c: number, d: number) => void;
     readonly __wasm_bindgen_func_elem_71756: (a: number, b: number, c: number, d: number) => void;
     readonly __wasm_bindgen_func_elem_166472: (a: number, b: number, c: number) => void;

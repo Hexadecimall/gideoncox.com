@@ -81,6 +81,14 @@ selected package can choose its binary with `default-run`.
 When the Rust language server is running, Cargo errors and warnings also appear
 in Project Diagnostics. They clear as the affected source changes or after a
 clean build.
+Run **Run and Build → Cargo Test** from a Rust file or manifest to run its
+package tests. From the terminal, `cargo test` uses the current package or the
+workspace's default members. Use `cargo test --workspace` for all members or
+`cargo test -p widget --test api -- --nocapture` for one integration target.
+Cargo runs library and binary unit tests and integration tests in each package’s
+directory. A failing suite returns Cargo’s exit code 101. Documentation tests
+require a browser build of rustdoc and are currently unavailable.
+
 Open an integration test file and choose **Build and Run WebAssembly** to run its
 Cargo target. **Run WebAssembly with Arguments** accepts Rust test filters and
 options such as `--exact`, `--ignored`, and `--nocapture`. The harness runs

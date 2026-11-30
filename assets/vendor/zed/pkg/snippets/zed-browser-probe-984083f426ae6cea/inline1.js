@@ -1,1 +1,4 @@
-export function browser_has_touch() { return navigator.maxTouchPoints > 0 || matchMedia('(any-pointer: coarse)').matches; }
+
+export function pick_device_path(directory) {
+    return globalThis.zedBrowserDialogs.pickDevicePath(directory);
+}

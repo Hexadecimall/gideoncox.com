@@ -12,7 +12,7 @@ function outputFile(write) {
 }
 
 /** Implement libtest's panic-abort child process with a fresh instance of the same executable. */
-export function runRustTests(module, args, openMounts, terminal) {
+export function runRustTests(module, args, openMounts, terminal, environment = []) {
   const print = bytes => terminal.write(bytes);
 
   function run(args, env, stdout, stderr, child) {
@@ -26,7 +26,7 @@ export function runRustTests(module, args, openMounts, terminal) {
           if (child || captured) throw new Error('Unexpected nested Rust test process.');
           const memory = instance.exports.memory;
           const test = decoder.decode(new Uint8Array(memory.buffer, name >>> 0, length >>> 0));
-          const environment = ['__RUST_TEST_INVOKE=' + test];
+          const environment = [...env, '__RUST_TEST_INVOKE=' + test];
           if (bench) environment.push('__RUST_TEST_BENCH_BENCHMARKS=1');
           captured = [[], []];
           const sizes = [0, 0];
@@ -73,5 +73,5 @@ export function runRustTests(module, args, openMounts, terminal) {
     return wasi.start(instance);
   }
 
-  return run(args, [], print, print, false);
+  return run(args, environment, print, print, false);
 }

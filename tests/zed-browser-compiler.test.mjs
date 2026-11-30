@@ -546,3 +546,35 @@ test('Cargo checks, unpacks, and compiles direct and transitive sparse registry 
   assert.equal(fresh.code, 0, fresh.output);
   assert.match(fresh.output, /crate answer: 102/);
 });
+
+test('cargo test selects workspace members and runs their unit and integration suites', async () => {
+  const files = {
+    'Cargo.toml': '[workspace]\nmembers=["core", "other"]\ndefault-members=["core"]\nresolver="2"',
+    'core/Cargo.toml': '[package]\nname="core-demo"\nversion="0.1.0"\nedition="2021"',
+    'core/src/lib.rs': '#[test] fn unit_ok() { assert!(std::path::Path::new("Cargo.toml").is_file()); }',
+    'core/src/main.rs': 'fn main() {} #[test] fn binary_ok() {}',
+    'core/tests/api.rs': '#[test] fn api_ok() {}',
+    'other/Cargo.toml': '[package]\nname="other"\nversion="0.1.0"\nedition="2021"',
+    'other/src/lib.rs': '#[test] fn deliberate_failure() { assert_eq!(1, 2); }',
+  };
+  const options = { command: 'browser-rust', target: 'cargo-test', script: 'Cargo.toml', files };
+  const help = await run({ ...options, programArgs: ['--help'] });
+  assert.equal(help.code, 0);
+  assert.match(help.output, /cargo test/);
+  const defaults = await run(options);
+  assert.equal(defaults.code, 0, defaults.output);
+  for (const name of ['unit_ok', 'binary_ok', 'api_ok']) assert.match(defaults.output, new RegExp('test ' + name + ' ... ok'));
+  assert.doesNotMatch(defaults.output, /deliberate_failure/);
+  const failed = await run({ ...options, programArgs: ['-p', 'other', '--', '--exact', 'deliberate_failure'] });
+  assert.equal(failed.code, 101, failed.output);
+  assert.match(failed.output, /test deliberate_failure ... FAILED/);
+  const custom = await run({ ...options, programArgs: ['--test', 'custom', '--', 'two words'], files: {
+    ...files,
+    'core/Cargo.toml': files['core/Cargo.toml'] + '\n[[test]]\nname="custom"\nharness=false',
+    'core/tests/custom.rs': 'fn main() { assert_eq!(std::env::args().nth(1).as_deref(), Some("two words")); '
+      + 'assert!(std::path::Path::new("Cargo.toml").is_file()); println!("custom harness passed"); }',
+  } });
+  assert.equal(custom.code, 0, custom.output);
+  assert.match(custom.output, /custom harness passed/);
+  assert.doesNotMatch(custom.output, /test unit_ok/);
+});

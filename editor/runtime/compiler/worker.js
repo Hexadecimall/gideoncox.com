@@ -55,25 +55,25 @@ function print(output, message) {
   output.write(encoder.encode(message + '\n'));
 }
 
-async function runTool(module, args, mounts, output, stdin, stdout) {
+async function runTool(module, args, mounts, output, stdin, stdout, env = []) {
   const tty = new ConsoleStdout(bytes => output.write(bytes));
   tty.fd_pwrite = () => ({ ret: errno.ERRNO_SPIPE, nwritten: 0 });
   const input = stdin ? new TerminalStdin(stdin, output) : new OpenFile(new File([]));
-  const wasi = new WASI(args, [], [input, stdout ?? tty, tty, ...mounts], { debug: false });
+  const wasi = new WASI(args, env, [input, stdout ?? tty, tty, ...mounts], { debug: false });
   const instance = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi.wasiImport });
   return wasi.start(instance);
 }
 
-async function runProgram(data, executable, args, project, output, stdin, testMounts) {
+async function runProgram(data, executable, args, project, output, stdin, testMounts, env = []) {
   print(output, 'Running WebAssembly');
   const module = await WebAssembly.compile(data);
   if (testMounts && WebAssembly.Module.imports(module).some(entry => entry.module === 'zed_libtest')) {
-    const { runRustTests } = await import('./rust-test.js?v=1');
-    return { code: runRustTests(module, [executable, ...args], testMounts, output), ranProgram: true };
+    const { runRustTests } = await import('./rust-test.js?v=cargo-test-1');
+    return { code: runRustTests(module, [executable, ...args], testMounts, output, env), ranProgram: true };
   }
   let code;
   try {
-    code = await runTool(module, [executable, ...args], testMounts?.() ?? [project], output, stdin);
+    code = await runTool(module, [executable, ...args], testMounts?.() ?? [project], output, stdin, undefined, env);
   } catch (error) {
     if (error instanceof WebAssembly.RuntimeError) throw new Error(`WebAssembly trapped: ${error.message}`);
     throw error;
@@ -243,7 +243,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-shell-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-test-1');
   const manifest = findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -286,13 +286,17 @@ async function rustBuild(job, settings, output) {
   if (manifest) {
     print(output, `Building ${manifest} with Cargo`);
     const buildOnly = job.target === 'cargo-build';
+    const runTest = job.target === 'cargo-test' ? async (binary, name, args, mounts, env) => {
+      const result = await runProgram(binary, name, args, project, output, job.stdin, mounts, env);
+      return result.code;
+    } : undefined;
     const { code, binary, executable, testMounts, buildOutput, diagnostics } =
-      await buildCargo({ buildOnly });
+      await buildCargo({ buildOnly, runTest, testArgs: job.programArgs ?? [] });
     const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
     postMessage({ cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics ?? []) });
     if (code) return { code };
     postMessage({ buildOutput });
-    if (buildOnly) return { code };
+    if (buildOnly || runTest) return { code };
     if (job.cargoDirectory) {
       const invocation = new PreopenDirectory('.', new Map());
       const segments = job.cargoDirectory === job.cwd ? [] : relative(job.cwd, job.cargoDirectory).split('/');
@@ -305,7 +309,7 @@ async function rustBuild(job, settings, output) {
     }
     return runProgram(binary, executable, settings.args ?? [], project, output, job.stdin, testMounts);
   }
-  if (job.target === 'cargo-build') throw new Error('No Cargo.toml in this file’s project.');
+  if (job.target === 'cargo-build' || job.target === 'cargo-test') throw new Error('No Cargo.toml in this file’s project.');
   const { compileRust } = await import('./rustc.js?v=worker-lifetime-1');
   print(output, `Compiling ${source}`);
   const { code, binary } = await compileRust(project.dir, source, output);

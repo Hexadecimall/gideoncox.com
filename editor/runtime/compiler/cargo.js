@@ -13,6 +13,7 @@ const TARGET = 'wasm32-wasip1';
 const HOST = 'wasm32-wasip1-threads';
 const CARGO = '/toolchain/bin/cargo';
 const RUSTC = '/toolchain/bin/rustc';
+const TEST_RUNNER = '/toolchain/bin/wasi-test';
 const CLIPPY = 'clippy-driver.wasm.gz';
 const REGISTRY_SOURCE = '/cargo-home/registry/src/';
 const ENCODER = new TextEncoder();
@@ -165,6 +166,20 @@ async function runCompiler(compiler, root, request, loadHostLibraries, command =
     }
   }
   return runProcess(compiler, root, request, args, versionProbe);
+}
+
+// Keep Cargo's package and target selection. rustdoc is a separate toolchain.
+function testArguments(args) {
+  const separator = args.indexOf('--');
+  const options = separator < 0 ? args : args.slice(0, separator);
+  const harness = separator < 0 ? [] : args.slice(separator);
+  const targets = ['--lib', '--bin', '--bins', '--test', '--tests', '--example', '--examples', '--bench', '--benches', '--all-targets'];
+  if (options.includes('--help') || options.includes('-h')) return ['--help'];
+  if (options.includes('--doc')) {
+    throw new Error('Documentation tests require rustdoc, which is unavailable in the browser.');
+  }
+  const explicitTargets = options.some(option => targets.includes(option.split('=', 1)[0]));
+  return [...(explicitTargets ? [] : ['--tests']), ...options, ...harness];
 }
 
 async function runBuildScript(root, request) {
@@ -328,13 +343,14 @@ export async function checkRustFile(directory, source, output) {
   return { code: result.code, diagnostics };
 }
 
-export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, dependencyEdit, onLockfile } = {}) {
+export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, dependencyEdit, testArgs, runTest, onLockfile } = {}) {
+  const testOptions = runTest ? testArguments(testArgs) : [];
   const [cargoModule, compiler] = await Promise.all([
     loadModule('cargo.wasm.gz'), loadRustToolchain(clippy ? CLIPPY : undefined),
   ]);
   const root = compilerWorkspace(directory, compiler.sysroot);
-  // Cargo resolves these absolute paths before asking the worker to launch a
-  // process. The runtime only executes the bundled WebAssembly compiler.
+  // Cargo resolves executable paths in its filesystem before calling the worker's spawn hook.
+  if (runTest) writeFile(root, TEST_RUNNER, [], true);
   writeFile(root, CARGO, [], true);
   writeFile(root, RUSTC, [], true);
   const path = `${PROJECT}/${manifest}`;
@@ -347,17 +363,28 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     for (const [name, bytes] of archive) writeFile(compiler.sysroot.dir, '/' + name, bytes, true);
   });
 
-  const cargo = async args => {
+  const cargo = async ([subcommand, ...args]) => {
     const stdout = capture(2 * MAX_TOOL_BYTES);
     const stderr = cargoTerminalOutput(output);
     const code = await runRustTool({
-      wasmModule: cargoModule, args: [CARGO, ...args, '--manifest-path', path], env: CARGO_ENV,
+      wasmModule: cargoModule, args: [CARGO, subcommand, '--manifest-path', path, ...args],
+      env: runTest ? [...CARGO_ENV, `CARGO_TARGET_WASM32_WASIP1_RUNNER=${TEST_RUNNER}`] : CARGO_ENV,
       directories: [mount('.', directory), mount('/', root)], stdout: stdout.write,
       stderr: stderr.write,
       spawn: async request => {
         try {
           if (request.kind === 'registry') return await registry.begin(request);
           if (request.kind === 'registry-chunk') return registry.chunk(request);
+          if (runTest && request.program === TEST_RUNNER) {
+            const [binaryPath, ...args] = request.args;
+            const binary = binaryPath?.startsWith(BUILD + '/') && lookup(root, binaryPath)?.data;
+            const cwd = request.cwd || PROJECT;
+            const directory = (cwd === PROJECT || cwd.startsWith(PROJECT + '/')) && lookup(root, cwd);
+            if (!binary?.length || !(directory instanceof Directory)) return failure('Invalid Cargo test executable or directory.');
+            const mounts = () => [mount('.', directory), mount(PROJECT, lookup(root, PROJECT))];
+            const code = await runTest(binary, binaryPath, args, mounts, request.env);
+            return { code, stdout: [], stderr: [] };
+          }
           if (request.program === RUSTC) {
             // Keep dependency compilation and Cargo's probes in upstream
             // clippy-driver's rustc mode so a check loads only one compiler.
@@ -365,8 +392,8 @@ export async function compileCargo(directory, manifest, source, output, { clippy
               && request.env.some(entry => entry.startsWith('CARGO_PRIMARY_PACKAGE='));
             const command = clippy ? ['clippy-driver', ...(lint ? [] : ['--rustc'])] : undefined;
             if (!clippy && request.args.includes('--test') && rustcOption(request.args, '--target') === TARGET) {
-              testLibrary ??= loadBytes('libtest.rlib.gz');
-              writeFile(root, '/sysroot/libtest.rlib', await testLibrary, true);
+              testLibrary ??= loadBytes('libtest.rlib.gz').then(bytes => writeFile(root, '/sysroot/libtest.rlib', bytes, true));
+              await testLibrary;
               request.args.push('--extern', 'test=/sysroot/libtest.rlib', '-Cpanic=abort', '-Zpanic-abort-tests');
             }
             analysis.record(request);
@@ -382,6 +409,11 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     return { code, stdout: stdout.take() };
   };
 
+  if (testOptions[0] === '--help') {
+    const help = await cargo(['test', '--help']);
+    output.write(help.stdout);
+    return { code: help.code };
+  }
   const metadata = await cargo(['metadata', '--no-deps', '--format-version', '1']);
   if (metadata.code) return { code: metadata.code };
   const project = messages(metadata.stdout).find(entry => Array.isArray(entry.packages));
@@ -397,12 +429,13 @@ export async function compileCargo(directory, manifest, source, output, { clippy
       lockfile: lock && { path: (project.workspace_root + '/Cargo.lock').slice(PROJECT.length + 1), bytes: lock },
     };
   }
-  const selected = buildOnly ? undefined : packageTarget(project, path, `${PROJECT}/${source}`, { check: clippy });
-  const command = clippy ? ['check'] : selected?.kind === 'test' ? ['test', '--no-run'] : ['build'];
+  const selected = buildOnly || runTest ? undefined : packageTarget(project, path, `${PROJECT}/${source}`, { check: clippy });
+  const command = runTest ? ['test'] : clippy ? ['check'] : selected?.kind === 'test' ? ['test', '--no-run'] : ['build'];
   const build = await cargo([
     ...command,
     ...(selected ? ['--package', selected.pkg.name, '--' + selected.kind, selected.target.name] : []), '--target', TARGET,
     '--target-dir', BUILD, '--message-format=json-render-diagnostics', '-j1',
+    ...testOptions,
   ]);
   let executable;
   const cargoMessages = messages(build.stdout);
