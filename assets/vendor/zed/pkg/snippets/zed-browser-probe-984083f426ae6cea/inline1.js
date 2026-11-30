@@ -1,1 +1,1 @@
-export function disconnectLocalProject() { globalThis.zedHost?.disconnect().catch(error => console.error(error)); }
+export function browser_has_touch() { return navigator.maxTouchPoints > 0 || matchMedia('(any-pointer: coarse)').matches; }

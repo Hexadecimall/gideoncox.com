@@ -56,7 +56,6 @@ export interface InitOutput {
     readonly editor_text: (a: number) => void;
     readonly list_browser_paths: () => number;
     readonly list_files: () => number;
-    readonly lma_worker_event: (a: number, b: number, c: number, d: number) => void;
     readonly open_file: (a: number, b: number) => number;
     readonly read_browser_file: (a: number, b: number) => number;
     readonly save_file: (a: number, b: number) => number;
@@ -69,6 +68,7 @@ export interface InitOutput {
     readonly workspace_has_dirty_buffers: () => number;
     readonly workspace_ready: () => number;
     readonly write_browser_file: (a: number, b: number, c: number, d: number) => number;
+    readonly lma_worker_event: (a: number, b: number, c: number, d: number) => void;
     readonly rust_zstd_wasm_shim_calloc: (a: number, b: number) => number;
     readonly rust_zstd_wasm_shim_free: (a: number) => void;
     readonly rust_zstd_wasm_shim_malloc: (a: number) => number;
@@ -97,12 +97,12 @@ export interface InitOutput {
     readonly iswpunct: (a: number) => number;
     readonly iswupper: (a: number) => number;
     readonly iswxdigit: (a: number) => number;
-    readonly __wasm_bindgen_func_elem_181575: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly __wasm_bindgen_func_elem_180155: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly __wasm_bindgen_func_elem_71736: (a: number, b: number, c: number, d: number) => void;
     readonly __wasm_bindgen_func_elem_71753: (a: number, b: number, c: number, d: number) => void;
     readonly __wasm_bindgen_func_elem_166472: (a: number, b: number, c: number) => void;
     readonly __wasm_bindgen_func_elem_68753: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_176785: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_176866: (a: number, b: number, c: number) => void;
     readonly __wasm_bindgen_func_elem_166472_5: (a: number, b: number, c: number) => void;
     readonly __wasm_bindgen_func_elem_68753_6: (a: number, b: number, c: number) => void;
     readonly __wasm_bindgen_func_elem_164842: (a: number, b: number, c: number) => void;

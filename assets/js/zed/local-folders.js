@@ -103,7 +103,10 @@ export class LocalFolders {
   async restore() {
     const record = await this.lastSelected();
     if (record && await hasFolderAccess(record.handle)) {
-      return this.mount(record.handle, record.root);
+      // The startup setting may choose another project or an empty window.
+      // Keep legacy last-only handles available without watching an unused directory.
+      this.mounts.set(record.root, record.handle);
+      return record.root;
     }
   }
 

@@ -64,6 +64,7 @@ test('reselecting a device folder keeps its workspace identity across intervenin
 
   folders = new LocalFolders(history);
   assert.equal(await folders.restore(), b);
+  assert.equal(folders.watches.size, 0);
   first.queryPermission = async () => 'prompt';
   assert.equal(await folders.restorePath(a, false), undefined);
   assert.equal(folders.rootFor(a), undefined);

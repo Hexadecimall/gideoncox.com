@@ -240,8 +240,11 @@ workspace. The **Reopen** button can request permission for the last selection. 
 delete are unavailable through this connection.
 
 Zed saves `settings.json` and individual project trust decisions in browser
-storage. The editor also caches its versioned WebAssembly file and fetches a new
-copy when the deployed build changes.
+storage. The **Restore On Startup** setting controls which workspace opens on
+reload. **Last Session** restores the active project and project groups in the
+browser window. **Last Workspace** opens the most recent project. **Empty Tab**
+and **Launchpad** start a fresh workspace. The editor caches its versioned
+WebAssembly file and fetches a new copy when the deployed build changes.
 
 ```sh
 python3 path/to/ark_connector.py --project .
