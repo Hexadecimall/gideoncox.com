@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { allocateSharedMemory } from '../editor/runtime/shared-memory.js';
@@ -103,6 +104,36 @@ test('the shipped clangd instantiates with a 144 MiB heap under a 192 MiB reserv
   }
   const instance = new WebAssembly.Instance(module, imports);
   assert.equal(typeof instance.exports.__main_argc_argv, 'function');
+});
+
+test('a fresh clangd bridge starts offline and drops a damaged cached download', async t => {
+  const bytes = await readFile(new URL('../editor/runtime/clangd/clangd.wasm.gz', import.meta.url));
+  const version = createHash('sha256').update(bytes).digest('hex');
+  const url = '/editor/runtime/clangd/clangd.wasm.gz?v=' + version;
+  const entries = new Map();
+  const cache = {
+    match: async key => entries.get(key)?.clone(),
+    put: async (key, response) => entries.set(key, response),
+    keys: async () => [...entries.keys()].map(key => new Request(new URL(key, 'https://editor.example'))),
+    delete: async key => entries.delete(key),
+  };
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { open: async () => cache } });
+  t.after(() => previous ? Object.defineProperty(globalThis, 'caches', previous) : delete globalThis.caches);
+  const fetch = t.mock.method(globalThis, 'fetch', async key => {
+    assert.equal(key, url);
+    return new Response(bytes);
+  });
+  const start = () => new BrowserClangd({}).prepareRuntime();
+  assert.ok((await start()).module instanceof WebAssembly.Module);
+  fetch.mock.mockImplementation(() => { throw new Error('offline'); });
+  assert.ok((await start()).module instanceof WebAssembly.Module);
+  assert.equal(fetch.mock.callCount(), 1);
+  entries.set(url, new Response('invalid gzip'));
+  await assert.rejects(start());
+  assert.equal(entries.has(url), false);
+  fetch.mock.mockImplementation(async () => new Response(bytes));
+  assert.ok((await start()).module instanceof WebAssembly.Module);
 });
 
 test('clangd uses browser build flags when the project has no Clang configuration', () => {

@@ -20,7 +20,9 @@ python3 packaging/zed/patch-clangd.py INPUT_DIRECTORY editor/runtime/clangd
 ```
 
 The workspace downloads and compiles clangd on demand, then shares the compiled
-module with each C/C++ language server worker in the page. Each worker starts with
+module with each C/C++ language server worker in the page. When browser storage
+is available, it saves the compressed binary before compilation. Subsequent
+visits can start clangd offline from that exact build. Each worker starts with
 144 MiB of shared memory for its own threads. Its heap can grow to 1 GiB. If
 the browser rejects that reservation, the worker tries smaller growth limits
 down to 192 MiB. It uses WASI headers for fallback analysis when the project

@@ -1,4 +1,5 @@
 import { BrowserLanguageServer } from './browser-language-server.js?v=project-snapshot-2';
+import { versionedAssetResponse } from './wasm-cache.js?v=5';
 import { BUILD_CONFIG } from '../../../editor/runtime/compiler/build-settings.js?v=2';
 
 const configFiles = new Set(['.clangd', '.clang-format', '_clang-format', 'compile_commands.json', 'compile_flags.txt']);
@@ -11,12 +12,18 @@ const flags = [
 ];
 
 async function compileClangd() {
-  const response = await fetch('/editor/runtime/clangd/clangd.wasm.gz?v=21.1.0-3');
-  if (!response.ok || !response.body) throw new Error('Could not download clangd.');
-  return WebAssembly.compileStreaming(new Response(
-    response.body.pipeThrough(new DecompressionStream('gzip')),
-    { headers: { 'Content-Type': 'application/wasm' } },
-  ));
+  const version = 'bd2be1eee5604a6ea2097136cb118479e978076ead7866421ad0b3340530d34c';
+  const asset = await versionedAssetResponse('/editor/runtime/clangd/clangd.wasm', version,
+    'zed-clangd-v1', { gzip: true, cacheBeforeCompile: true });
+  if (!asset.response.ok) throw new Error(`Could not download clangd (HTTP ${asset.response.status}).`);
+  try {
+    return await WebAssembly.compileStreaming(new Response(asset.body(), {
+      headers: { 'Content-Type': 'application/wasm' },
+    }));
+  } catch (error) {
+    await asset.discard();
+    throw error;
+  }
 }
 
 export class BrowserClangd extends BrowserLanguageServer {

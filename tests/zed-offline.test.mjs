@@ -74,6 +74,23 @@ test('a temporary outage retries a cold runtime module and reuses a cached versi
   assert.equal(network.requests.length, 6);
 });
 
+test('Pyright reuses the installed worker and stubs only for their exact version', async () => {
+  const { request, network } = worker();
+  for (const file of ['pyright.worker.js', 'typeshed-stdlib.json']) {
+    const path = '/assets/vendor/pyright/' + file;
+    network.response = new Response('installed');
+    await request(path + '?v=1.1.299');
+    const calls = network.requests.length;
+    network.response = undefined;
+    const hit = await request(path + '?v=1.1.299');
+    assert.equal(await hit.text(), 'installed');
+    assert.equal(hit.headers.get('Cross-Origin-Embedder-Policy'), 'require-corp');
+    assert.equal(network.requests.length, calls);
+    await assert.rejects(request(path + '?v=1.1.300'), /offline/);
+    await assert.rejects(request(path + '?v=1.1.299', { headers: { Authorization: 'test' } }), /offline/);
+  }
+});
+
 test('the browser Git manifest survives an offline reload', async () => {
   const { request, network } = worker();
   const manifest = '/editor/runtime/git/manifest.json';
