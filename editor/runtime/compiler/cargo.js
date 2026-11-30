@@ -377,11 +377,11 @@ export async function checkRustFile(directory, source, output) {
   return { code: result.code, diagnostics };
 }
 
-export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, checkOnly = false, buildArgs = [], treeArgs, dependencyEdit, testArgs, runTest, onLockfile, recordCompilerQuery } = {}) {
+export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, checkOnly = false, buildArgs = [], treeArgs, updateArgs, dependencyEdit, testArgs, runTest, onLockfile, recordCompilerQuery } = {}) {
   const options = runTest ? testArguments(testArgs) : buildArguments(buildArgs);
   const loadCompiler = () => loadRustToolchain(clippy ? CLIPPY : undefined);
   // Preload in parallel for builds. Manifest edits and help usually need only Cargo.
-  const needsBuild = !dependencyEdit && !treeArgs && options[0] !== '--help';
+  const needsBuild = !dependencyEdit && !treeArgs && !updateArgs && options[0] !== '--help';
   const [cargoModule, preloaded] = await Promise.all([
     loadModule('cargo.wasm.gz'), needsBuild ? loadCompiler() : undefined,
   ]);
@@ -481,8 +481,8 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     return { code, stdout: stdout?.take() };
   };
 
-  if (options[0] === '--help' || treeArgs?.some(arg => arg === '--help' || arg === '-h')) {
-    const subcommand = treeArgs ? 'tree' : runTest ? 'test' : checkOnly ? 'check' : 'build';
+  if (options[0] === '--help' || (treeArgs ?? updateArgs)?.some(arg => arg === '--help' || arg === '-h')) {
+    const subcommand = treeArgs ? 'tree' : updateArgs ? 'update' : runTest ? 'test' : checkOnly ? 'check' : 'build';
     return cargo([subcommand, '--help'], bytes => output.write(bytes));
   }
   const metadata = await cargo(['metadata', '--no-deps', '--format-version', '1']);
@@ -494,6 +494,11 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     if (!lockPath.startsWith(PROJECT + '/')) return;
     const bytes = lookup(root, lockPath)?.data;
     if (bytes) onLockfile?.(lockPath.slice(PROJECT.length + 1), bytes);
+  }
+  if (updateArgs) {
+    const result = await cargo(['update', ...updateArgs], bytes => output.write(bytes));
+    if (!result.code && !updateArgs.includes('--dry-run')) saveLockfile();
+    return { code: result.code };
   }
   if (treeArgs) {
     // Show dependencies for the same target as Build, unless the caller selects another.

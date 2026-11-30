@@ -619,7 +619,21 @@ test('Cargo checks, unpacks, and compiles direct and transitive sparse registry 
   assert.match(pinned.output, /crate answer: 42/);
   assert.equal(pinned.fetched.has('qatesource-0.1.1.crate'), false);
   assert.equal(pinned.lockfile, undefined);
-  const fresh = await run(options);
+  const update = {
+    ...options, target: 'cargo-update', files: { ...files, 'Cargo.lock': cargo.lockfile.bytes },
+  };
+  const args = ['-p', 'qatesource', '--precise', '0.1.1'];
+  const preview = await run({ ...update, programArgs: [...args, '--dry-run'] });
+  assert.equal(preview.code, 0, preview.output);
+  assert.equal(preview.lockfile, undefined);
+  const missing = await run({ ...update, programArgs: ['-p', 'qatesource', '--precise', '9.9.9'] });
+  assert.notEqual(missing.code, 0);
+  assert.equal(missing.lockfile, undefined);
+  const updated = await run({ ...update, programArgs: args });
+  assert.equal(updated.code, 0, updated.output);
+  assert.match(new TextDecoder().decode(updated.lockfile.bytes), /name = "qatesource"\nversion = "0.1.1"/);
+  assert.equal(updated.fetched.has('rustc.wasm.gz'), false);
+  const fresh = await run({ ...options, files: { ...files, 'Cargo.lock': updated.lockfile.bytes } });
   assert.equal(fresh.code, 0, fresh.output);
   assert.match(fresh.output, /crate answer: 102/);
 });

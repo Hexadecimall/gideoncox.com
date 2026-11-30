@@ -9,7 +9,7 @@ const PROGRAMS = new Map([
   ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=clang-project-options-1',
     targets: CLANG_TARGETS }],
   ['browser-zig', { label: 'Zig', worker: '/editor/runtime/compiler/worker.js?v=6', targets: ['wasi'] }],
-  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=rustc-queries-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test'] }],
+  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-update-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test'] }],
 ]);
 const SESSION_PREFIX = 'browser-run:';
 const MAX_FILE = 2 * 1024 * 1024;
@@ -186,7 +186,7 @@ export class BrowserRunBridge {
   }
 
   async openCargo({ root, cwd, script, action, programArgs }) {
-    const targets = { build: 'cargo-build', check: 'cargo-check', tree: 'cargo-tree', run: 'wasi', test: 'cargo-test', clippy: 'clippy', add: 'cargo-add', remove: 'cargo-remove' };
+    const targets = { build: 'cargo-build', check: 'cargo-check', tree: 'cargo-tree', update: 'cargo-update', run: 'wasi', test: 'cargo-test', clippy: 'clippy', add: 'cargo-add', remove: 'cargo-remove' };
     const source = await readProjectFile(this.zed, script);
     return this.start({
       root, cwd: root, script, source, command: 'browser-rust', target: targets[action],
@@ -264,7 +264,7 @@ export class BrowserRunBridge {
       await saveCargoManifest(this.zed, root, manifest);
       if (lock) await saveLock(lock);
     });
-    const exitLabel = { 'cargo-test': 'Test exit code', 'cargo-check': 'Check exit code', 'cargo-tree': 'Cargo exit code' }[target] ?? 'Build exit code';
+    const exitLabel = { 'cargo-test': 'Test exit code', 'cargo-check': 'Check exit code', 'cargo-tree': 'Cargo exit code', 'cargo-update': 'Cargo exit code' }[target] ?? 'Build exit code';
     const process = new BrowserTaskProcess(worker, program.label, data => {
       if (target !== 'linux-x86_64' && target !== 'linux-x86_64-static') {
         throw new Error('Unexpected browser build artifact.');
