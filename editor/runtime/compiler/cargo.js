@@ -183,15 +183,16 @@ async function runBuildScript(root, request) {
   return runProcess(module, root, request, [path, ...request.args]);
 }
 
-function packageTarget(metadata, manifest, source) {
+function packageTarget(metadata, manifest, source, { check = false } = {}) {
   const packages = metadata.packages.filter(item => metadata.workspace_members.includes(item.id));
   const member = packages.find(item => item.manifest_path === manifest);
   const scope = member ? [member] : packages.filter(pkg => metadata.workspace_default_members.includes(pkg.id));
   const binaries = [];
   for (const pkg of scope) {
     for (const target of pkg.targets) {
+      if (target.kind.includes('test') && target.src_path === source) return { pkg, target, kind: 'test' };
       if (target.kind.includes('example') && target.src_path === source) {
-        if (!target.crate_types.includes('bin')) throw new Error('This Cargo example builds a library.');
+        if (!check && !target.crate_types.includes('bin')) throw new Error('This Cargo example builds a library.');
         return { pkg, target, kind: 'example' };
       }
       if (target.kind.includes('bin')) {
@@ -201,6 +202,7 @@ function packageTarget(metadata, manifest, source) {
       }
     }
   }
+  if (check) return;
   const preferred = scope.length === 1 && binaries.find(({ target }) => target.name === scope[0].default_run);
   if (preferred) return preferred;
   if (binaries.length === 1) return binaries[0];
@@ -378,9 +380,10 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   if (metadata.code) return { code: metadata.code };
   const project = messages(metadata.stdout).find(entry => Array.isArray(entry.packages));
   if (!project) throw new Error('Cargo did not return workspace metadata.');
-  const selected = clippy || buildOnly ? undefined : packageTarget(project, path, `${PROJECT}/${source}`);
+  const selected = buildOnly ? undefined : packageTarget(project, path, `${PROJECT}/${source}`, { check: clippy });
+  const command = clippy ? ['check'] : selected?.kind === 'test' ? ['test', '--no-run'] : ['build'];
   const build = await cargo([
-    clippy ? 'check' : 'build',
+    ...command,
     ...(selected ? ['--package', selected.pkg.name, '--' + selected.kind, selected.target.name] : []), '--target', TARGET,
     '--target-dir', BUILD, '--message-format=json-render-diagnostics', '-j1',
   ]);
@@ -404,8 +407,12 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   const buildOutput = buildScriptOutput(root, cargoMessages);
   buildOutput.registry = analysis.snapshot(cargoMessages, path => lookup(root, path));
   buildOutput.workspace = project.workspace_root;
-  if (!selected) return { code: 0, diagnostics, buildOutput };
+  if (clippy || !selected) return { code: 0, diagnostics, buildOutput };
   const binary = executable?.startsWith(BUILD + '/') && lookup(root, executable)?.data;
   if (!binary?.length) throw new Error('Cargo produced no WebAssembly executable.');
-  return { code: 0, binary, executable: selected.target.name, diagnostics, buildOutput };
+  // Cargo launches tests in the member's directory. Compiled manifest paths stay absolute.
+  const testMounts = selected.kind === 'test'
+    ? [mount('.', lookup(root, selected.pkg.manifest_path.slice(0, -'/Cargo.toml'.length))), mount(PROJECT, directory)]
+    : undefined;
+  return { code: 0, binary, executable: selected.target.name, testMounts, diagnostics, buildOutput };
 }

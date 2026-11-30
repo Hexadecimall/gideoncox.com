@@ -53,6 +53,24 @@ test('Rust links declared and discovered Cargo examples to their package library
   }
 });
 
+test('Rust analyzes integration test roots with test cfg, library and dev dependencies', () => {
+  const manifest = '[package]\nname="widget"\nedition="2021"\n[dev-dependencies]\n'
+    + 'helper={path="helper"}\n[[test]]\nname="api"\npath="checks/api.rs"';
+  const files = fileMap({
+    'Cargo.toml': manifest, 'src/lib.rs': '', 'checks/api.rs': '', 'tests/smoke.rs': '',
+    'tests/multi/main.rs': '', 'tests/multi/util.rs': '', 'tests/api.rs': '',
+    'helper/Cargo.toml': '[package]\nname="helper"', 'helper/src/lib.rs': '',
+  });
+  const { crates } = browserRustProject(files, root);
+  const tests = crates.filter(crate => crate.cfg.includes('test'));
+  assert.deepEqual(tests.map(crate => crate.root_module), ['checks/api.rs', 'tests/smoke.rs', 'tests/multi/main.rs']
+    .map(path => root + '/' + path));
+  for (const target of tests) assert.deepEqual(target.deps.map(dep => dep.name), ['helper', 'widget']);
+  files.set(root + '/Cargo.toml', bytes.encode(manifest.replace('edition="2021"', 'edition="2021"\nautotests=false')));
+  assert.deepEqual(browserRustProject(files, root).crates.filter(crate => crate.cfg.includes('test'))
+    .map(crate => crate.root_module), [root + '/checks/api.rs']);
+});
+
 test('Rust links workspace libraries, binaries and local path dependencies', () => {
   const files = fileMap({
     'Cargo.toml': `[workspace]

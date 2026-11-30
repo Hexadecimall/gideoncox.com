@@ -58,7 +58,10 @@ function packageTargets(files, base, root, manifest, edition) {
   const pkg = manifest.package;
   const library = manifest.lib;
   add('lib', resolvePath(base, library?.path ?? 'src/lib.rs', root), library?.name ?? pkg.name);
-  for (const [kind, folder, auto] of [['bin', 'src/bin', pkg.autobins], ['example', 'examples', pkg.autoexamples]]) {
+  const targetFolders = [
+    ['bin', 'src/bin', pkg.autobins], ['example', 'examples', pkg.autoexamples], ['test', 'tests', pkg.autotests],
+  ];
+  for (const [kind, folder, auto] of targetFolders) {
     const declared = Array.isArray(manifest[kind]) ? manifest[kind] : [];
     const names = new Set();
     for (const target of declared) {
@@ -118,7 +121,7 @@ function rustProjectFromCargo(files, root, buildOutputs) {
         root_module: target.path,
         edition,
         deps: [],
-        cfg: [...defaultFeatures(manifest.features), ...(output?.cfg ?? [])],
+        cfg: [...defaultFeatures(manifest.features), ...(target.kind === 'test' ? ['test'] : []), ...(output?.cfg ?? [])],
         env: { CARGO_MANIFEST_DIR: base, ...output?.env },
         ...(output ? { source: { include_dirs: [base, output.env.OUT_DIR], exclude_dirs: [] } } : {}),
         is_workspace_member: true,

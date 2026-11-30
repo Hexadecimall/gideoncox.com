@@ -49,7 +49,7 @@ async function run({ command = 'browser-cc', target = 'wasi', script, files, pro
       if (message.cargoLockfile) lockfile = message.cargoLockfile;
       if (message.buildOutput) buildOutput = message.buildOutput;
       if (message.cargoDiagnostics) cargoDiagnostics = message.cargoDiagnostics;
-      if (message.error) reject(new Error(message.error));
+      if (message.error) reject(new Error(message.error + '\n' + output));
       if (message.code !== undefined) {
         resolve({ code: message.code, ranProgram: message.ranProgram, output: output + stdout.decode(),
           artifact, artifactOutput, fetched, buildOutput, cargoDiagnostics, lockfile });
@@ -365,6 +365,36 @@ test('Cargo builds the selected Rust binary with a workspace path dependency', a
   assert.equal(file.path, `${cwd}/app/src/bin/other.rs`);
   assert.equal(file.items[0].code, 'E0425');
   assert.equal(file.items[0].severity, 1);
+});
+
+test('Cargo runs the selected integration test harness and forwards its filter', async () => {
+  const files = {
+    'Cargo.toml': '[workspace]\nmembers=["member"]\nresolver="2"',
+    'member/data.txt': '42',
+    'member/Cargo.toml': '[package]\nname="widget"\nversion="0.1.0"\nedition="2021"\n'
+      + '[[test]]\nname="api"\npath="checks/api.rs"',
+    'member/src/lib.rs': 'pub fn answer() -> u8 { 42 }',
+    'member/src/main.rs': 'fn main() { println!("wrong binary"); }',
+    'member/checks/api.rs': `#[test]
+fn passes() {
+    assert_eq!(widget::answer().to_string(), std::fs::read_to_string("data.txt").unwrap());
+    assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data.txt").exists());
+}
+#[test]
+fn fails() { assert_eq!(widget::answer(), 0); }`,
+  };
+  const options = { command: 'browser-rust', script: 'member/checks/api.rs', files };
+  const passing = await run({ ...options, programArgs: ['passes', '--exact'] });
+  assert.equal(passing.code, 0, passing.output);
+  assert.match(passing.output, /1 passed; 0 failed;.*1 filtered out/);
+  await assert.rejects(run({ ...options, programArgs: ['fails', '--exact'] }), error =>
+    /WebAssembly trapped/.test(error.message) && /assertion.*failed/.test(error.message));
+  const checked = await run({ ...options, target: 'clippy', files: {
+    ...files,
+    'member/checks/api.rs': '#![deny(clippy::bool_comparison)]\n#[test] fn compare() { let value = widget::answer() == 42; assert!(value == true); }',
+  } });
+  assert.equal(checked.code, 101, checked.output);
+  assert.ok(checked.cargoDiagnostics.some(file => file.items.some(item => item.code === 'clippy::bool_comparison')));
 });
 
 test('Cargo runs example targets and respects virtual workspace defaults', async () => {

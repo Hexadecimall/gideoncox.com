@@ -55,19 +55,27 @@ function print(output, message) {
   output.write(encoder.encode(message + '\n'));
 }
 
-async function runTool(module, args, mounts, output, stdin, stdout) {
+async function runTool(module, args, mounts, output, stdin, stdout, env = []) {
   const tty = new ConsoleStdout(bytes => output.write(bytes));
   tty.fd_pwrite = () => ({ ret: errno.ERRNO_SPIPE, nwritten: 0 });
   const input = stdin ? new TerminalStdin(stdin, output) : new OpenFile(new File([]));
-  const wasi = new WASI(args, [], [input, stdout ?? tty, tty, ...mounts], { debug: false });
+  const wasi = new WASI(args, env, [input, stdout ?? tty, tty, ...mounts], { debug: false });
   const instance = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi.wasiImport });
   return wasi.start(instance);
 }
 
-async function runProgram(data, executable, args, project, output, stdin) {
+async function runProgram(data, executable, args, project, output, stdin, testMounts) {
   print(output, 'Running WebAssembly');
   const module = await WebAssembly.compile(data);
-  const code = await runTool(module, [executable, ...args], [project], output, stdin);
+  // WASI panics abort. Keep assertions visible even if the harness cannot flush its capture.
+  const env = testMounts ? ['RUST_TEST_NOCAPTURE=1'] : [];
+  let code;
+  try {
+    code = await runTool(module, [executable, ...args], testMounts ?? [project], output, stdin, undefined, env);
+  } catch (error) {
+    if (error instanceof WebAssembly.RuntimeError) throw new Error(`WebAssembly trapped: ${error.message}`);
+    throw error;
+  }
   return { code, ranProgram: true };
 }
 
@@ -233,7 +241,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=worker-lifetime-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-tests-1');
   const manifest = findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -265,14 +273,14 @@ async function rustBuild(job, settings, output) {
   if (manifest) {
     print(output, `Building ${manifest} with Cargo`);
     const buildOnly = job.target === 'cargo-build';
-    const { code, binary, executable, buildOutput, diagnostics } =
+    const { code, binary, executable, testMounts, buildOutput, diagnostics } =
       await buildCargo({ buildOnly });
     const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
     postMessage({ cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics ?? []) });
     if (code) return { code };
     postMessage({ buildOutput });
     if (buildOnly) return { code };
-    return runProgram(binary, executable, settings.args ?? [], project, output, job.stdin);
+    return runProgram(binary, executable, settings.args ?? [], project, output, job.stdin, testMounts);
   }
   if (job.target === 'cargo-build') throw new Error('No Cargo.toml in this file’s project.');
   const { compileRust } = await import('./rustc.js?v=worker-lifetime-1');
