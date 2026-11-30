@@ -96,6 +96,26 @@ test('a missing device handle stays inside the folder provider', async t => {
   assert.throws(() => zedHost.processOpen({ cwd: path, command: 'unavailable' }), /browser projects/);
 });
 
+test('worktree scans accept directory suffixes and return canonical child paths', async t => {
+  const { root } = fixture();
+  const child = fixture().root;
+  root.getDirectoryHandle = async name => {
+    if (name === 'src') return child;
+    throw missing();
+  };
+  const folders = new LocalFolders();
+  t.after(() => folders.stopWatching());
+  const path = await folders.mount(root);
+  for (const dir of [path, path + '/src']) {
+    assert.deepEqual(await folders.fs('read_dir', { path: dir + '/' }), [dir + '/old.py']);
+    assert.equal(await folders.fs('canonicalize', { path: dir + '/' }), dir);
+    assert.deepEqual(await folders.fs('metadata', { path: dir + '/' }), await folders.fs('metadata', { path: dir }));
+  }
+  assert.equal(await folders.fs('metadata', { path: path + '/old.py/' }), null);
+  await assert.rejects(folders.fs('canonicalize', { path: path + '/old.py/' }), /does not exist/);
+  await assert.rejects(folders.fs('read_dir', { path: path + '/../' }), /Invalid local folder path/);
+});
+
 test('folder polling feeds the native watch route for edits, moves, and removals', async t => {
   globalThis.window = { addEventListener() {} };
   t.after(() => {

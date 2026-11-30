@@ -421,11 +421,14 @@ export class LocalFolders {
   }
 
   async fs(operation, args) {
-    const { path } = args;
+    // Joining the worktree root to an empty relative path produces a trailing slash.
+    const directoryLookup = args.path?.endsWith('/') &&
+      ['metadata', 'canonicalize', 'read_dir'].includes(operation);
+    const path = directoryLookup ? args.path.replace(/\/+$/, '') : args.path;
     switch (operation) {
       case 'metadata': {
         const entry = await this.entry(path);
-        if (!entry) return null;
+        if (!entry || (directoryLookup && entry.kind !== 'directory')) return null;
         if (!this.inodes.has(path)) this.inodes.set(path, this.nextInode++);
         const isDirectory = entry.kind === 'directory';
         const file = isDirectory ? null : await entry.getFile();
@@ -455,7 +458,8 @@ export class LocalFolders {
         return;
       }
       case 'canonicalize': {
-        if (!await this.entry(path)) throw new Error('Path does not exist.');
+        const entry = await this.entry(path);
+        if (!entry || (directoryLookup && entry.kind !== 'directory')) throw new Error('Path does not exist.');
         return path;
       }
       case 'copy': {
