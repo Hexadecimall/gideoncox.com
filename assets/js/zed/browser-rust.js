@@ -1,4 +1,4 @@
-import { BrowserLanguageServer } from './browser-language-server.js?v=webkit-startup-1';
+import { BrowserLanguageServer } from './browser-language-server.js?v=webkit-startup-2';
 
 const MAX_GENERATED_BYTES = 8 * 1024 * 1024;
 const MAX_BUILD_PACKAGES = 32;

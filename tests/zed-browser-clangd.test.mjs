@@ -193,6 +193,7 @@ test('WebKit starts isolated language workers in sequence and reports a failed s
     value: { userAgent: 'Mozilla/5.0 AppleWebKit/605.1.15 Mobile/15E148', serviceWorker: { controller: {} } },
   });
   globalThis.crossOriginIsolated = true;
+  context.mock.timers.enable({ apis: ['setTimeout'] });
   const started = [];
   const module = await compileTestModule();
   const clangd = new BrowserClangd({ list_browser_paths: async () => '[]' }, () => {
@@ -216,12 +217,15 @@ test('WebKit starts isolated language workers in sequence and reports a failed s
   const secondWrite = clangd.processWrite(second.id, initialize);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(started.length, 1);
+  context.mock.timers.tick(80000);
   started[0].dispatchEvent(new MessageEvent('message', {
     data: { type: 'failed', message: 'Could not start isolated worker' },
   }));
   await firstFailed;
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(started.length, 2);
+  // The second server spent 80 seconds queued and 20 seconds starting.
+  context.mock.timers.tick(20000);
   started[1].dispatchEvent(new MessageEvent('message', { data: { type: 'ready' } }));
   await secondWrite;
 });

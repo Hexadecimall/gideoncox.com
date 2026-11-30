@@ -97,7 +97,6 @@ class BrowserLspProcess {
     this.exitCode = null;
     this.failure = '';
     this.ready = new Promise(resolve => { this.finishStarting = resolve; });
-    this.startTimer = setTimeout(() => this.close(1, `${command} timed out while starting.`), 90000);
     this.writeQueue = Promise.resolve();
   }
 
@@ -127,19 +126,26 @@ class BrowserLspProcess {
     worker.addEventListener('messageerror', () => this.close(1, `${command} sent an invalid message.`));
   }
 
-  async start(prepareRuntime) {
+  start(prepareRuntime) {
+    return startWorker(() => {
+      if (this.exitCode !== null) return;
+      // Waiting for a WebKit startup slot is independent of this server's startup budget.
+      this.startTimer = setTimeout(() => this.close(1, `${this.command} timed out while starting.`), 90000);
+      this.prepareWorker(prepareRuntime).catch(error => this.close(1, error?.message ?? String(error)));
+      return this.ready;
+    });
+  }
+
+  async prepareWorker(prepareRuntime) {
     const [files, runtime] = await Promise.all([
       projectFiles(this.zed, this.root, this.includePath, () => this.exitCode === null),
       prepareRuntime?.(),
     ]);
-    await startWorker(() => {
-      if (this.exitCode !== null) return;
-      const worker = this.makeWorker();
-      this.worker = worker;
-      this.bindWorker(worker);
-      worker.postMessage({ type: 'start', root: this.root, files, ...runtime });
-      return this.ready;
-    });
+    if (this.exitCode !== null) return;
+    const worker = this.makeWorker();
+    this.worker = worker;
+    this.bindWorker(worker);
+    worker.postMessage({ type: 'start', root: this.root, files, ...runtime });
   }
 
   read() {
