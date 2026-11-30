@@ -1,11 +1,36 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { gunzipSync } from 'node:zlib';
+import { allocateSharedMemory } from '../editor/runtime/shared-memory.js';
 import { BrowserClangd } from '../assets/js/zed/browser-clangd.js';
 import { LspFrames, lspFrame } from '../assets/js/zed/lsp-stream.js';
 import { installNativeHost } from '../assets/js/zed/native-host.js';
 import { projectBuildFlags } from '../editor/runtime/clangd/build-flags.js';
 
 const compileTestModule = () => WebAssembly.compile(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
+
+test('the shipped clangd instantiates with a 144 MiB heap under a 192 MiB reservation limit', async t => {
+  const wasm = await readFile(new URL('../editor/runtime/clangd/clangd.wasm.gz', import.meta.url));
+  const module = await WebAssembly.compile(gunzipSync(wasm));
+  const Memory = WebAssembly.Memory;
+  const requests = [];
+  t.mock.method(WebAssembly, 'Memory', function (options) {
+    requests.push(options.maximum);
+    if (options.maximum > 3072) throw new RangeError('Reservation refused');
+    return new Memory(options);
+  });
+  const memory = allocateSharedMemory(2304, 3072);
+  assert.equal(memory.buffer.byteLength, 144 * 1024 * 1024);
+  assert.deepEqual(requests, [16384, 8192, 4096, 3072]);
+  const imports = {};
+  for (const { module: namespace, name, kind } of WebAssembly.Module.imports(module)) {
+    imports[namespace] ??= {};
+    imports[namespace][name] = kind === 'memory' ? memory : () => 0;
+  }
+  const instance = new WebAssembly.Instance(module, imports);
+  assert.equal(typeof instance.exports.__main_argc_argv, 'function');
+});
 
 test('clangd uses browser build flags when the project has no Clang configuration', () => {
   const root = '/home/web';

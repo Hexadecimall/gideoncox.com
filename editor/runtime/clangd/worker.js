@@ -1,5 +1,6 @@
 import loadClangd from './clangd.js?v=21.1.0-2';
 import { LspFrames, lspFrame } from '/assets/js/zed/lsp-stream.js';
+import { allocateSharedMemory } from '../shared-memory.js';
 import { projectBuildFlags } from './build-flags.js';
 
 const responses = new LspFrames();
@@ -29,10 +30,20 @@ function writeStdin(message) {
   wakeStdin = undefined;
 }
 
+function projectMemory() {
+  // The WASM import requires 144 MiB. Leave room to parse the first C++ preamble.
+  try {
+    return allocateSharedMemory(2304, 3072);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    throw new Error('clangd could not reserve 192 MiB of shared WebAssembly memory for this project.', { cause: error });
+  }
+}
+
 async function start({ root, files, module }) {
   clangd = await loadClangd({
     thisProgram: '/usr/bin/clangd',
-    wasmMemory: new WebAssembly.Memory({ initial: 4096, maximum: 16384, shared: true }),
+    wasmMemory: projectMemory(),
     instantiateWasm(imports, receive) {
       receive(new WebAssembly.Instance(module, imports), module);
     },

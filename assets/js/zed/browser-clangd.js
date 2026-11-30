@@ -11,7 +11,7 @@ const flags = [
 ];
 
 async function compileClangd() {
-  const response = await fetch('/editor/runtime/clangd/clangd.wasm.gz?v=21.1.0-2');
+  const response = await fetch('/editor/runtime/clangd/clangd.wasm.gz?v=21.1.0-3');
   if (!response.ok || !response.body) throw new Error('Could not download clangd.');
   return WebAssembly.compileStreaming(new Response(
     response.body.pipeThrough(new DecompressionStream('gzip')),
@@ -22,7 +22,7 @@ async function compileClangd() {
 export class BrowserClangd extends BrowserLanguageServer {
   constructor(
     zed,
-    makeWorker = () => new Worker('/editor/runtime/clangd/worker.js?v=21.1.0-5', { type: 'module' }),
+    makeWorker = () => new Worker('/editor/runtime/clangd/worker.js?v=21.1.0-6', { type: 'module' }),
     compile = compileClangd,
   ) {
     let compiled;

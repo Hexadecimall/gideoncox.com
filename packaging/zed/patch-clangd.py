@@ -20,7 +20,8 @@ def patch_wasm(data):
     # The pinned wasm imports shared env.memory with a 2 GiB minimum and 4 GiB maximum.
     # Match the import prefix and preserve the LEB widths and section sizes.
     before = bytes.fromhex("03656e76066d656d6f72790203808002808004")
-    after = bytes.fromhex("03656e76066d656d6f7279020380a000808001")
+    # Leave room for embedded headers, thread stacks and the first C++ preamble.
+    after = bytes.fromhex("03656e76066d656d6f72790203809200808001")
     if data.count(before) != 1:
         raise ValueError("Expected exactly one env.memory import")
     data = data.replace(before, after, 1)
