@@ -1,6 +1,6 @@
 import { ConsoleStdout, Directory, File, OpenFile, PreopenDirectory, wasi as errno } from '../rust/wasi/index.js';
 import WASI from '../rust/wasi/wasi.js?v=utf8-argv-1';
-import { TerminalOutput, TerminalStdin, writeFile } from '../terminal-wasi.js';
+import { TerminalOutput, TerminalStdin, mountArchive, writeFile } from '../terminal-wasi.js?v=archive-mount-1';
 import { loadArchive, loadModule } from './assets.js';
 import {
   BUILD_CONFIG, CLANG_TARGETS, parseBuildConfig, isProjectRelativePath, clangLibraryPaths, clangCompileOptions,
@@ -81,10 +81,6 @@ async function runProgram(data, executable, args, project, output, stdin, testMo
   return { code, ranProgram: true };
 }
 
-function addArchive(directory, archive) {
-  for (const [path, bytes] of archive) writeFile(directory, '/' + path, bytes, true);
-}
-
 function relative(cwd, path) {
   if (!path.startsWith(cwd + '/')) throw new Error('File is outside the browser project.');
   return path.slice(cwd.length + 1);
@@ -152,8 +148,8 @@ async function clangBuild(job, settings, output) {
   ]);
   const root = new PreopenDirectory('/', new Map());
   for (const [path, bytes] of job.files) writeFile(root.dir, path, bytes, true);
-  if (sdk) addArchive(root.dir, sdk);
-  if (cxx) addArchive(root.dir, cxx);
+  if (sdk) mountArchive(root.dir, sdk);
+  if (cxx) mountArchive(root.dir, cxx);
   root.dir.create_entry_for_path(CC_OUTPUT.slice(1), true);
   if (freestanding) {
     const startup = `${CC_OUTPUT}/start.c`;
@@ -243,7 +239,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-member-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=archive-mount-1');
   const manifest = findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -325,7 +321,7 @@ async function rustBuild(job, settings, output) {
     return runProgram(binary, executable, settings.args ?? [], project, output, job.stdin, testMounts);
   }
   if (['cargo-build', 'cargo-check', 'cargo-test', 'cargo-run'].includes(job.target)) throw new Error('No Cargo.toml in this file’s project.');
-  const { compileRust } = await import('./rustc.js?v=worker-lifetime-1');
+  const { compileRust } = await import('./rustc.js?v=archive-mount-1');
   print(output, `Compiling ${source}`);
   const { code, binary } = await compileRust(project.dir, source, output);
   if (code) return { code };

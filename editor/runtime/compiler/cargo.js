@@ -1,9 +1,9 @@
 import { Directory, OpenDirectory, PreopenDirectory, wasi } from '../rust/wasi/index.js';
-import { writeFile } from '../terminal-wasi.js';
+import { mountArchive, writeFile } from '../terminal-wasi.js?v=archive-mount-1';
 import { loadArchive, loadBytes, loadModule } from './assets.js?v=libtest-1';
 import { MAX_TOOL_BYTES } from './cargo-imports.js?v=registry-1';
 import { CargoRegistry } from './cargo-registry.js?v=1';
-import { loadRustToolchain, RUST_ENV, runRustTool } from './rustc.js?v=worker-lifetime-1';
+import { loadRustToolchain, RUST_ENV, runRustTool } from './rustc.js?v=archive-mount-1';
 
 import { compilerManifest } from './manifest.js';
 import { CargoAnalysis } from './cargo-analysis.js?v=cargo-features-1';
@@ -432,7 +432,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   let testLibrary;
   let hostLibraries;
   const loadHostLibraries = () => hostLibraries ??= loadArchive('rust-host-sysroot.tar.gz').then(archive => {
-    for (const [name, bytes] of archive) writeFile(root.contents.get('sysroot'), '/' + name, bytes, true);
+    mountArchive(root.contents.get('sysroot'), archive);
   });
 
   let invocation;

@@ -1,6 +1,6 @@
 import { File, OpenFile, PreopenDirectory, ConsoleStdout } from '../rust/wasi/index.js';
 import { WASIFarm, wait_async_polyfill } from '../rust/wasi-threads.js?v=rename-1';
-import { writeFile } from '../terminal-wasi.js';
+import { mountArchive } from '../terminal-wasi.js?v=archive-mount-1';
 import { loadArchive, loadModule } from './assets.js';
 
 export async function runRustTool({
@@ -46,7 +46,7 @@ export const RUST_ENV = ['RUSTC_BOOTSTRAP=1', 'RAYON_NUM_THREADS=1'];
 export async function loadRustToolchain(compiler = 'rustc.wasm.gz') {
   const [wasmModule, archive] = await Promise.all([loadModule(compiler), loadArchive('rust-sysroot.tar.gz')]);
   const sysroot = new PreopenDirectory('/sysroot', new Map());
-  for (const [name, bytes] of archive) writeFile(sysroot.dir, '/' + name, bytes, true);
+  mountArchive(sysroot.dir, archive);
   return { wasmModule, sysroot };
 }
 

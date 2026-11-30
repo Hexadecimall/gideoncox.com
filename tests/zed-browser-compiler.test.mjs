@@ -8,12 +8,33 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { browserRustProject } from '../editor/runtime/rust/project.js';
+import { mountArchive, writeFile as writeWasiFile } from '../editor/runtime/terminal-wasi.js';
+import { Directory, wasi } from '../editor/runtime/rust/wasi/index.js';
 import { WorkerHost } from './fixtures/zed-worker-host.mjs';
 
 const worker = new URL('../editor/runtime/compiler/worker.js', import.meta.url);
 const encoder = new TextEncoder();
 const cwd = '/home/web/compiler-test';
 let job = 0;
+
+test('SDK mounts borrow exact archive slices and keep read handles immutable', () => {
+  const root = new Directory(new Map());
+  const archive = Uint8Array.of(90, 11, 12, 13, 91);
+  const header = archive.subarray(1, 4);
+  mountArchive(root, [['include/value.h', header]]);
+  const file = root.contents.get('include').contents.get('value.h');
+  assert.equal(file.data, header);
+  const handle = file.path_open(0, BigInt(wasi.RIGHTS_FD_READ), 0).fd_obj;
+  assert.deepEqual(handle.fd_read(16).data, Uint8Array.of(11, 12, 13));
+  assert.equal(handle.fd_allocate(0n, 9n), wasi.ERRNO_BADF);
+  assert.equal(handle.fd_filestat_set_size(1n), wasi.ERRNO_BADF);
+  assert.equal(handle.fd_pwrite(Uint8Array.of(0), 0n).ret, wasi.ERRNO_BADF);
+  assert.equal(file.path_open(wasi.OFLAGS_TRUNC, 0n, 0).ret, wasi.ERRNO_PERM);
+  assert.equal(file.path_open(0, BigInt(wasi.RIGHTS_FD_WRITE), 0).ret, wasi.ERRNO_PERM);
+  writeWasiFile(root, '/source', header);
+  root.contents.get('source').data.fill(0);
+  assert.deepEqual(archive, Uint8Array.of(90, 11, 12, 13, 91));
+});
 
 async function run({ command = 'browser-cc', target = 'wasi', script, files, programArgs, cargoDirectory, registry, prepare = false }) {
   const handler = new EventTarget();

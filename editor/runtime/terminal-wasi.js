@@ -1,9 +1,9 @@
-import { Directory, File, OpenFile } from './rust/wasi/index.js';
+import { Directory, File, OpenFile, wasi } from './rust/wasi/index.js';
 import { makeStdinReader } from './python/stdin.js';
 
 const MAX_OUTPUT = 2 * 1024 * 1024;
 
-export function writeFile(root, path, data, readonly = false) {
+function placeFile(root, path, file) {
   const parts = path.slice(1).split('/');
   if (!path.startsWith('/') || parts.some(part => !part || part === '..' || part === '.')) {
     throw new Error('Invalid virtual file path.');
@@ -15,7 +15,35 @@ export function writeFile(root, path, data, readonly = false) {
     if (!(dir instanceof Directory)) throw new Error('Conflicting virtual file path.');
     parent = dir;
   }
-  parent.contents.set(filename, new File(data, { readonly }));
+  parent.contents.set(filename, file);
+}
+
+export function writeFile(root, path, data, readonly = false) {
+  placeFile(root, path, new File(data, { readonly }));
+}
+
+const readOnlyError = () => wasi.ERRNO_BADF;
+
+class ArchiveFile extends File {
+  constructor(bytes) {
+    super([], { readonly: true });
+    // The archive owns these bytes for the lifetime of the mount.
+    this.data = bytes;
+  }
+
+  path_open(...args) {
+    const result = super.path_open(...args);
+    if (result.fd_obj) {
+      // OpenFile guards writes but also exposes two operations that resize its buffer.
+      result.fd_obj.fd_allocate = readOnlyError;
+      result.fd_obj.fd_filestat_set_size = readOnlyError;
+    }
+    return result;
+  }
+}
+
+export function mountArchive(root, entries) {
+  for (const [path, bytes] of entries) placeFile(root, '/' + path, new ArchiveFile(bytes));
 }
 
 export class TerminalOutput {
