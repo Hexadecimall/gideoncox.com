@@ -105,6 +105,13 @@ Cargo target. **Run WebAssembly with Arguments** accepts Rust test filters and
 options such as `--exact`, `--ignored`, and `--nocapture`. The harness runs
 each test in a fresh WebAssembly instance and reports the suite's exit code.
 
+Create a binary with `cargo new hello`, or a library with `cargo new --lib widget`.
+To make an existing directory a Rust package, open a terminal there and run
+`cargo init`. Cargo recognizes existing Rust entry files, and adds new packages
+to their parent workspace when applicable. New manifests default to edition
+2021 for the bundled rustc 1.83. Use `--edition` to request another edition.
+Packages are created without a version control repository.
+
 In Zed's browser terminal, `cargo add itoa@1` adds a public dependency and
 `cargo remove itoa` removes it. Both commands save the manifest and lockfile.
 In a workspace, `cargo add -p client itoa@1` adds the dependency to the

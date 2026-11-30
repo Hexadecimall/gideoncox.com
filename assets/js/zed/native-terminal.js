@@ -1,5 +1,5 @@
-import { BrowserShellBridge } from './browser-shell.js?v=cargo-fetch-1';
-import { BrowserTerminalProject } from './terminal-project.js?v=1';
+import { BrowserShellBridge } from './browser-shell.js?v=cargo-create-1';
+import { BrowserTerminalProject } from './terminal-project.js?v=cargo-create-1';
 
 const ENDPOINT = 'http://127.0.0.1:8770';
 const INPUT_CHUNK = 32768;

@@ -1,6 +1,7 @@
 import { createProjectChannel, projectChannel, RESPONSE_BYTES } from '../terminal/project-ipc.js?v=1';
 import { patternMatch } from '../terminal/shell.js?v=project-fs-1';
 import { pack } from '../terminal/wasm.js?v=project-fs-1';
+import { saveCargoPackage } from './cargo-package-files.js';
 import { BROWSER_ROOT, isBrowserProject } from './paths.js';
 
 function within(root, path) {
@@ -49,13 +50,24 @@ export class BrowserTerminalProject {
     return directories;
   }
 
-  reply(mount, operation, args, active) {
+  reply(mount, operation, args, active, cancelled) {
     const channel = projectChannel(mount.buffer);
     this.queue = this.queue.then(async () => {
       if (!active()) return;
       let response;
       try {
-        response = pack(['0', ...await this.fs(mount.root, operation, args)]);
+        if (operation === 'cargo-package') {
+          const [root, edits] = args;
+          if (root !== mount.root) throw new Error('Invalid Cargo project root.');
+          // Finish or roll back the group even when its terminal worker closes.
+          const save = () => saveCargoPackage((op, ...values) => this.fs(root, op, values), edits,
+            () => !active() || Boolean(cancelled?.()));
+          if (navigator.locks) await navigator.locks.request('zed-cargo-create:' + root, save);
+          else await save();
+          response = pack(['0']);
+        } else {
+          response = pack(['0', ...await this.fs(mount.root, operation, args)]);
+        }
         if (response.length > RESPONSE_BYTES) throw new Error('Project filesystem response is too large.');
       } catch (error) {
         response = pack(['1', `${error?.message ?? error}`.slice(0, 4096)]);

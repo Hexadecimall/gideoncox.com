@@ -2,7 +2,7 @@ import { LineBuffer } from '../terminal/line-buffer.js';
 import { joinBytes } from './lsp-stream.js';
 import { isBrowserProject } from './paths.js';
 
-const WORKER = '/editor/runtime/ark/worker.js?v=cargo-fetch-1';
+const WORKER = '/editor/runtime/ark/worker.js?v=cargo-create-1';
 const SESSION_PREFIX = 'browser-shell:';
 const LINE_LIMIT = 16_384;
 const encoder = new TextEncoder();
@@ -42,7 +42,8 @@ class BrowserShellProcess {
     this.interrupt = typeof SharedArrayBuffer === 'function' ? new Int32Array(new SharedArrayBuffer(4)) : null;
     worker.addEventListener('message', ({ data }) => {
       if (data.type === 'project-fs' && this.mount) {
-        this.project.reply(this.mount, data.operation, data.args, () => this.exitCode === null);
+        this.project.reply(this.mount, data.operation, data.args, () => this.exitCode === null,
+          () => this.interrupt && Atomics.load(this.interrupt, 0));
         return;
       }
       const request = this.requests.get(data.id);

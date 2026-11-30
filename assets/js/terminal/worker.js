@@ -1,8 +1,10 @@
-import { Interrupted, Shell } from './shell.js?v=cargo-fetch-1';
+import { Interrupted, Shell } from './shell.js?v=cargo-create-1';
 import { projectChannel } from './project-ipc.js?v=1';
-import { pack } from './wasm.js?v=project-fs-1';
+import { pack, unpack } from './wasm.js?v=project-fs-1';
 
 let shell;
+let projectFs;
+let projectRoot;
 let database;
 let localProject = false;
 let storageWarning = '';
@@ -40,14 +42,21 @@ async function initialize(mount) {
   if (mount) {
     const channel = projectChannel(mount.buffer);
     let unavailable = false;
-    shell = new Shell(...loaded, ([operation, ...args]) => {
+    const requestProject = ([operation, ...args]) => {
       if (unavailable) return pack(['1', 'Reopen the terminal to reconnect to project files.']);
       channel.begin();
       self.postMessage({ type: 'project-fs', operation, args });
       const response = channel.wait();
       unavailable = !response;
       return response ?? pack(['1', 'The project filesystem did not respond.']);
-    });
+    };
+    projectFs = (...args) => {
+      const [code, ...result] = unpack(requestProject(args).slice());
+      if (code !== '0') throw new Error(result[0]);
+      return result;
+    };
+    shell = new Shell(...loaded, requestProject);
+    projectRoot = mount.root;
     shell.files.mount(mount.root, mount.cwd);
     shell.env.HOME = mount.root;
     return;
@@ -82,6 +91,20 @@ async function handle(message) {
       try {
         const interrupt = message.interrupt && new Int32Array(message.interrupt);
         value = shell.run(message.source, interrupt, localProject && message.browserTasks);
+        if (value.cargo && ['new', 'init'].includes(value.cargo.action)) {
+          const { createCargoPackage } = await import('../../../editor/runtime/compiler/cargo-package.js');
+          const interrupted = () => Boolean(interrupt && Atomics.load(interrupt, 0));
+          let result;
+          try {
+            result = await createCargoPackage(value.cargo, projectRoot,
+              path => shell.files.request('resolve', path)[0], projectFs, interrupted);
+          } catch (error) {
+            result = { code: interrupted() ? 130 : 1, text: error.message + '\n' };
+          }
+          shell.status = result.code;
+          value = { code: result.code, actions: [], cwd: value.cwd, err: '',
+            out: result.text + 'Cargo exit code: ' + result.code + '\n' };
+        }
       }
       catch (error) {
         if (error.incomplete) return { value: { incomplete: true }, changed: false };

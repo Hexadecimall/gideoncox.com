@@ -1,5 +1,5 @@
 import { installFileDialogs } from './dialogs.js?v=workspace-controls-1';
-import { installNativeTerminal } from './native-terminal.js?v=cargo-fetch-1';
+import { installNativeTerminal } from './native-terminal.js?v=cargo-create-1';
 import { installNativeHost } from './native-host.js?v=project-scan-1';
 import { BrowserPython } from './browser-python.js?v=project-snapshot-2';
 import { BrowserClangd } from './browser-clangd.js?v=project-snapshot-2';
