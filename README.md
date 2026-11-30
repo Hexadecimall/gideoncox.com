@@ -236,8 +236,12 @@ edits writes through the selected folder handle. Import Folder remains available
 for browsers that lack this picker. Zed remembers selected folders by directory
 handle. **Open Recent** can reopen earlier projects while browser permission is
 granted. If access expires, choose the folder again to reconnect it to its saved
-workspace. The **Reopen** button can request permission for the last selection. Folder rename and
-delete are unavailable through this connection.
+workspace. The **Reopen** button can request permission for the last selection.
+In the project panel, **Duplicate** copies files and directories on disk,
+and **Delete** permanently removes the selected entries after confirmation.
+File renames and moves use the browser’s native move operation where available.
+Directory renaming and the operating system’s Trash are unavailable through
+this connection.
 
 Zed saves `settings.json` and individual project trust decisions in browser
 storage. The **Restore On Startup** setting controls which workspace opens on

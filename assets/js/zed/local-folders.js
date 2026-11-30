@@ -46,10 +46,10 @@ async function entryAt(directory, name) {
   }
 }
 
-async function replaceFile(handle, bytes) {
+async function replaceFile(handle, contents) {
   const writer = await handle.createWritable();
   try {
-    await writer.write(bytes);
+    await writer.write(contents);
     await writer.close();
   } catch (error) {
     await writer.abort().catch(() => {});
@@ -62,6 +62,7 @@ export class LocalFolders {
   mounts = new Map();
   changed = new Set();
   inodes = new Map();
+  nextInode = 1;
   watches = new Map();
 
   constructor(history = folderHistory) {
@@ -192,8 +193,12 @@ export class LocalFolders {
     return new Uint8Array(await file.arrayBuffer());
   }
 
-  async write(path, bytes, { allowExisting = true, ignoreExisting = false } = {}) {
+  async write(path, bytes, options) {
     if (bytes.byteLength > MAX_FILE_BYTES) throw new Error('This file exceeds the 32 MB browser limit.');
+    return this.writeContents(path, bytes, options);
+  }
+
+  async writeContents(path, contents, { allowExisting = true, ignoreExisting = false } = {}) {
     const location = this.parsed(path);
     const name = location.parts.pop();
     if (!name) throw new Error('Choose a file inside the folder.');
@@ -202,8 +207,67 @@ export class LocalFolders {
     if (existing && ignoreExisting) return;
     if (existing && !allowExisting) throw new Error('File already exists.');
     const handle = await directory.getFileHandle(name, { create: true });
-    await replaceFile(handle, bytes);
+    await replaceFile(handle, contents);
     this.changed.add(path);
+  }
+
+  async rename({ source, target, create_parents: createParents, overwrite, ignore_if_exists: ignoreExisting }) {
+    if (source === this.rootFor(source)) throw new Error('A project root cannot be renamed.');
+    const destination = this.parsed(target);
+    const name = destination.parts.pop();
+    if (!name) throw new Error('Choose a destination inside the project folder.');
+    const entry = await this.entry(source);
+    if (!entry) throw new Error('Source does not exist.');
+    if (source === target) return;
+    if (entry.kind !== 'file' || typeof entry.move !== 'function') {
+      throw new Error('This browser cannot move this entry directly on disk.');
+    }
+
+    const directory = await this.directory(destination, Boolean(createParents));
+    const existing = await entryAt(directory, name);
+    // A change of letter case can resolve to the same file on disk.
+    if (existing && !await entry.isSameEntry(existing)) {
+      if (ignoreExisting) return;
+      if (!overwrite || existing.kind !== 'file') throw new Error('Destination already exists.');
+    }
+    await entry.move(directory, name);
+    const inode = this.inodes.get(source);
+    this.inodes.delete(source);
+    this.inodes.delete(target);
+    if (inode !== undefined) this.inodes.set(target, inode);
+    this.changed.add(source);
+    this.changed.add(target);
+  }
+
+  async remove(path, kind, { recursive, ignore_if_not_exists: ignoreMissing }) {
+    const location = this.parsed(path);
+    const name = location.parts.pop();
+    if (!name) throw new Error('A project root cannot be deleted.');
+
+    try {
+      const parent = await this.directory(location);
+      // Resolve the expected entry type before any recursive operation.
+      const entry = kind === 'directory'
+        ? await parent.getDirectoryHandle(name)
+        : await parent.getFileHandle(name);
+      const options = { recursive: kind === 'directory' && Boolean(recursive) };
+      try {
+        if (typeof entry.remove === 'function') await entry.remove(options);
+        else await parent.removeEntry(name, options);
+      } finally {
+        // A failed recursive removal may still have removed some children.
+        this.changed.add(path);
+      }
+    } catch (error) {
+      if (!ignoreMissing || error.name !== 'NotFoundError') throw error;
+    }
+
+    for (const known of this.inodes.keys()) {
+      if (known === path || (kind === 'directory' && known.startsWith(path + '/'))) {
+        this.inodes.delete(known);
+        this.changed.add(known);
+      }
+    }
   }
 
   async drainChanges() {
@@ -335,7 +399,7 @@ export class LocalFolders {
       case 'metadata': {
         const entry = await this.entry(path);
         if (!entry) return null;
-        if (!this.inodes.has(path)) this.inodes.set(path, this.inodes.size + 1);
+        if (!this.inodes.has(path)) this.inodes.set(path, this.nextInode++);
         const isDirectory = entry.kind === 'directory';
         const file = isDirectory ? null : await entry.getFile();
         if (file) this.rememberFile(path, file);
@@ -367,9 +431,17 @@ export class LocalFolders {
         if (!await this.entry(path)) throw new Error('Path does not exist.');
         return path;
       }
-      case 'copy': return this.write(args.target, await this.read(args.source), {
-        allowExisting: Boolean(args.overwrite), ignoreExisting: Boolean(args.ignore_if_exists),
-      });
+      case 'copy': {
+        const source = await this.entry(args.source);
+        if (source?.kind !== 'file') throw new Error('Choose a file to copy.');
+        // The browser can copy a disk-backed File without materializing its bytes in the editor.
+        return this.writeContents(args.target, await source.getFile(), {
+          allowExisting: Boolean(args.overwrite), ignoreExisting: Boolean(args.ignore_if_exists),
+        });
+      }
+      case 'rename': return this.rename(args);
+      case 'remove_file': return this.remove(path, 'file', args);
+      case 'remove_dir': return this.remove(path, 'directory', args);
       default: throw new Error('This file operation is unavailable for browser-selected folders.');
     }
   }

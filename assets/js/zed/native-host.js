@@ -1,5 +1,5 @@
 import { isBrowserProject } from './paths.js?v=local-folders-1';
-import { isDevicePath, LocalFolders } from './local-folders.js?v=session-restore-1';
+import { isDevicePath, LocalFolders } from './local-folders.js?v=folder-actions-1';
 
 function encode(bytes) {
   let text = '';

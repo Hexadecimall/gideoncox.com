@@ -179,3 +179,94 @@ test('fallback batches stay bounded while recently read files get checked first'
   await watch.poll();
   assert.equal(new Set(checked).size, 61);
 });
+
+test('device-folder removal respects type, recursion, missing entries and the mount boundary', async () => {
+  const { root } = fixture();
+  const folders = new LocalFolders();
+  const project = await folders.mount(root);
+  folders.stopWatching();
+  const entries = new Map([['note', 'file'], ['src', 'directory']]);
+  const removals = [];
+  function get(name, kind) {
+    if (!entries.has(name)) throw missing();
+    if (entries.get(name) !== kind) throw new DOMException('Wrong type', 'TypeMismatchError');
+    return { kind };
+  }
+  root.getFileHandle = async name => get(name, 'file');
+  root.getDirectoryHandle = async name => get(name, 'directory');
+  root.removeEntry = async (name, options) => {
+    if (name === 'src' && !options.recursive) throw new DOMException('Not empty', 'InvalidModificationError');
+    removals.push([name, options.recursive]);
+    entries.delete(name);
+  };
+  const remove = (op, path, options = {}) => folders.fs(op, { path, ...options });
+  await assert.rejects(remove('remove_dir', project, { recursive: true }), /project root cannot be deleted/);
+  await assert.rejects(remove('remove_file', project + '/../note'), /Invalid/);
+  await assert.rejects(remove('remove_file', project + '/src', { recursive: true }), { name: 'TypeMismatchError' });
+  await assert.rejects(remove('remove_dir', project + '/note'), { name: 'TypeMismatchError' });
+  await assert.rejects(remove('remove_dir', project + '/src'), { name: 'InvalidModificationError' });
+  await remove('remove_file', project + '/note', { recursive: true });
+  await remove('remove_file', project + '/note', { ignore_if_not_exists: true });
+  await assert.rejects(remove('remove_file', project + '/note'), { name: 'NotFoundError' });
+  await remove('remove_dir', project + '/src', { recursive: true });
+  assert.deepEqual(removals, [['note', false], ['src', true]]);
+  assert.deepEqual(new Set(await folders.drainChanges()), new Set([project + '/note', project + '/src']));
+});
+
+test('duplicating a device file passes the file directly to the destination writer', async () => {
+  const { root } = fixture();
+  const folders = new LocalFolders();
+  const project = await folders.mount(root);
+  folders.stopWatching();
+  const sourceFile = { size: 64 * 1024 * 1024, arrayBuffer: () => assert.fail('Buffered the source') };
+  const writes = [];
+  let copied = false;
+  root.getFileHandle = async (name, options) => {
+    if (name === 'source') return { kind: 'file', getFile: async () => sourceFile };
+    if (name !== 'duplicate' || (!copied && !options?.create)) throw missing();
+    return { kind: 'file', createWritable: async () => ({
+      write: async file => writes.push(file), close: async () => { copied = true; },
+    }) };
+  };
+  const args = { source: project + '/source', target: project + '/duplicate' };
+  await folders.fs('copy', args);
+  await assert.rejects(folders.fs('copy', args), /already exists/);
+  await folders.fs('copy', { ...args, ignore_if_exists: true });
+  assert.deepEqual(writes, [sourceFile]);
+  await folders.fs('copy', { ...args, overwrite: true });
+  assert.deepEqual(writes, [sourceFile, sourceFile]);
+});
+
+test('device-file moves preserve the source on conflicts and report both paths after success', async () => {
+  const { root } = fixture();
+  const folders = new LocalFolders();
+  const project = await folders.mount(root);
+  folders.stopWatching();
+  const moves = [];
+  const source = {
+    name: 'source', kind: 'file',
+    async isSameEntry(handle) { return handle === this; },
+    async move(directory, name) { moves.push([directory, name]); },
+  };
+  const other = { kind: 'file' };
+  root.getFileHandle = async name => {
+    if (name === 'source' || name === 'SOURCE') return source;
+    if (name === 'other') return other;
+    throw missing();
+  };
+  const path = name => project + '/' + name;
+  const move = (from, to, options) => folders.fs('rename', { source: path(from), target: path(to), ...options });
+  await assert.rejects(move('source', 'other'), /already exists/);
+  await move('source', 'other', { ignore_if_exists: true });
+  await assert.rejects(move('missing', 'other'), /does not exist/);
+  await assert.rejects(move('other', 'unused'), /cannot move/);
+  assert.deepEqual(moves, []);
+  folders.inodes.set(path('source'), 57);
+  await move('source', 'SOURCE');
+  assert.deepEqual(moves, [[root, 'SOURCE']]);
+  assert.equal(folders.inodes.get(path('SOURCE')), 57);
+  assert.equal(folders.inodes.has(path('source')), false);
+  assert.deepEqual(new Set(await folders.drainChanges()), new Set([path('source'), path('SOURCE')]));
+  await move('source', 'other', { overwrite: true });
+  assert.deepEqual(moves[1], [root, 'other']);
+});

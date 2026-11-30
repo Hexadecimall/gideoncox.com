@@ -1,6 +1,6 @@
 import { installFileDialogs } from './dialogs.js?v=workspace-controls-1';
 import { installNativeTerminal } from './native-terminal.js?v=python-argv-1';
-import { installNativeHost } from './native-host.js?v=session-restore-1';
+import { installNativeHost } from './native-host.js?v=folder-actions-1';
 import { BrowserPython } from './browser-python.js?v=workspace-ready-1';
 import { BrowserClangd } from './browser-clangd.js?v=shared-analyzer-1';
 import { BrowserRust } from './browser-rust.js?v=cargo-tests-1';
