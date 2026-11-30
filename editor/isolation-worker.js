@@ -58,6 +58,15 @@ async function editorResponse(event) {
     if (cached) return cached;
     throw error;
   }
+  if (key && !navigating && [502, 503, 504].includes(response.status)) {
+    // A single missing module prevents the language worker from starting.
+    const cached = await offlineResponse(key, url, false);
+    if (cached) return cached;
+    if (!response.headers.has('Retry-After')) {
+      try { response = await fetch(request, { cache: 'reload' }); }
+      catch { /* Return the original HTTP response when the retry goes offline. */ }
+    }
+  }
   if (key && response.status === 200 && !response.redirected && !/\b(?:no-store|private)\b/i.test(response.headers.get('cache-control') ?? '')) {
     event.waitUntil(storeFile(key, response.clone()));
   }

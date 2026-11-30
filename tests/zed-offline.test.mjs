@@ -10,7 +10,7 @@ const modulePath = '/editor/runtime/compiler/worker.js?v=1';
 function worker() {
   const listeners = new Map();
   const files = new Map();
-  const network = { response: new Response('first version') };
+  const network = { response: new Response('first version'), queue: [], requests: [] };
   const cache = {
     async put(key, response) { files.set(key, response); },
     async match(key) { return files.get(key)?.clone(); },
@@ -19,9 +19,11 @@ function worker() {
     self: { location: new URL(origin), addEventListener: (type, handler) => listeners.set(type, handler) },
     URL, Headers, Response,
     caches: { open: async () => cache },
-    async fetch() {
-      if (!network.response) throw new TypeError('offline');
-      return network.response.clone();
+    async fetch(request, options) {
+      network.requests.push({ url: request.url, cache: options?.cache });
+      const response = network.queue.length ? network.queue.shift() : network.response;
+      if (!response) throw new TypeError('offline');
+      return response.clone();
     },
   });
 
@@ -53,6 +55,23 @@ test('offline workers use their exact module version and retain isolation header
   await assert.rejects(request(modulePath.replace('v=1', 'v=2')), /offline/);
   network.response = new Response('removed', { status: 404 });
   assert.equal((await request(modulePath)).status, 404);
+});
+
+test('a temporary outage retries a cold runtime module and reuses a cached version', async () => {
+  const { request, network } = worker();
+  const outage = new Response('temporarily unavailable', { status: 503 });
+  network.queue.push(outage, new Response('worker code'));
+  assert.equal(await (await request(modulePath)).text(), 'worker code');
+  assert.equal(network.requests.length, 2);
+  assert.equal(network.requests[1].cache, 'reload');
+  network.response = outage;
+  assert.equal(await (await request(modulePath)).text(), 'worker code');
+  assert.equal(network.requests.length, 3);
+  assert.equal((await request(modulePath.replace('v=1', 'v=2'))).status, 503);
+  assert.equal(network.requests.length, 5);
+  network.response = new Response('wait', { status: 503, headers: { 'Retry-After': '60' } });
+  assert.equal((await request(modulePath.replace('v=1', 'v=3'))).status, 503);
+  assert.equal(network.requests.length, 6);
 });
 
 test('the browser Git manifest survives an offline reload', async () => {
