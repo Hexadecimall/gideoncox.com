@@ -1,2 +1,2 @@
 // The editor's service-worker scope supplies the headers for isolated workers.
-import '../../../assets/js/terminal/worker.js?v=cargo-run-1';
+import '../../../assets/js/terminal/worker.js?v=cargo-clippy-1';

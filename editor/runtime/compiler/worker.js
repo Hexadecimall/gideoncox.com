@@ -243,7 +243,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-run-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-clippy-1');
   const manifest = findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -283,11 +283,13 @@ async function rustBuild(job, settings, output) {
   if (job.target === 'clippy') {
     print(output, `Checking ${manifest ?? source} with Clippy`);
     const { code, diagnostics, buildOutput } = manifest
-      ? await buildCargo({ clippy: true })
+      ? await buildCargo({ clippy: true, clippyArgs: job.cargoDirectory ? job.programArgs ?? [] : undefined })
       : await checkRustFile(project.dir, source, output);
-    const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
-    postMessage({ diagnosticSource: 'clippy', cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics),
-      buildOutput: code === 0 ? buildOutput : undefined });
+    if (diagnostics) {
+      const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
+      postMessage({ diagnosticSource: 'clippy', cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics),
+        buildOutput: code === 0 ? buildOutput : undefined });
+    }
     return { code };
   }
   if (manifest) {

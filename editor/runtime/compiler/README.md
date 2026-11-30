@@ -129,6 +129,8 @@ Edit dependencies with **Run and Build → Open or Create Cargo.toml**.
 
 Standalone Rust files use rustc 1.83 and the matching WASI standard library.
 **Run and Build → Run Clippy** checks the active Rust file or its Cargo package.
+In Browser Ark, `cargo clippy --workspace --all-targets -- -D warnings` checks
+every member and treats warnings as errors. Use `-p name` to check one member.
 Clippy uses `.clippy.toml` or `clippy.toml` and honors `[lints.clippy]` in Cargo
 manifests. Its warnings and errors appear in Project Diagnostics when the Rust
 language server is enabled. The driver downloads on first use.

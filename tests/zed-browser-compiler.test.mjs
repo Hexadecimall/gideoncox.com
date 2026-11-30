@@ -192,6 +192,32 @@ test('Clippy reads native project lint configuration and returns source diagnost
   assert.ok(result.cargoDiagnostics[0].items.some(item => item.code === 'clippy::disallowed_names' && item.severity === 2));
 });
 
+test('terminal Clippy selects workspace members and applies lint levels to integration tests', async () => {
+  const options = { command: 'browser-rust', target: 'clippy', script: 'Cargo.toml', cargoDirectory: cwd, files: {
+    'Cargo.toml': '[workspace]\nmembers=["clean","flagged"]\nresolver="2"\n',
+    'clean/Cargo.toml': '[package]\nname="clean"\nversion="0.1.0"\nedition="2021"',
+    'clean/src/lib.rs': 'pub fn ready() -> bool { true }',
+    'flagged/Cargo.toml': '[package]\nname="flagged"\nversion="0.1.0"\nedition="2021"',
+    'flagged/src/lib.rs': 'pub fn ready() -> bool { true }',
+    'flagged/tests/status.rs': '#[test] fn status() { assert!(flagged::ready() == true); }',
+  } };
+  const clean = await run({ ...options, programArgs: ['-p', 'clean', '--all-targets', '--', '-D', 'warnings'] });
+  assert.equal(clean.code, 0, clean.output);
+  assert.deepEqual(clean.cargoDiagnostics, []);
+  const denied = await run({ ...options, programArgs: ['--workspace', '--all-targets', '--', '-Dclippy::bool_comparison'] });
+  assert.equal(denied.code, 101, denied.output);
+  assert.match(denied.output, /equality checks against true/);
+  const file = denied.cargoDiagnostics.find(file => file.path.endsWith('/flagged/tests/status.rs'));
+  assert.ok(file?.items.some(item => item.code === 'clippy::bool_comparison' && item.severity === 1));
+  const allowed = await run({ ...options, programArgs: ['-pflagged', '--test', 'status', '--', '--allow=clippy::bool_comparison'] });
+  assert.equal(allowed.code, 0, allowed.output);
+  assert.deepEqual(allowed.cargoDiagnostics, []);
+  const help = await run({ ...options, programArgs: ['--help'] });
+  assert.match(help.output, /Usage: cargo clippy/);
+  assert.equal(help.cargoDiagnostics, undefined);
+  assert.equal(help.fetched.has('clippy-driver.wasm.gz'), false);
+});
+
 test('Clippy respects a Cargo library manifest and fails when the package denies a lint', async () => {
   const result = await run({ command: 'browser-rust', target: 'clippy', script: 'src/lib.rs', files: {
     'Cargo.toml': '[package]\nname = "test-clippy"\nversion = "0.1.0"\nedition = "2021"\n'

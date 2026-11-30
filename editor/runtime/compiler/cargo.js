@@ -203,6 +203,25 @@ function buildArguments(args) {
   return options;
 }
 
+function clippyArguments(args) {
+  const separator = args.indexOf('--');
+  const options = buildArguments(separator < 0 ? args : args.slice(0, separator));
+  const lints = [];
+  for (let i = separator < 0 ? args.length : separator + 1; i < args.length; i++) {
+    const flag = args[i];
+    if (/^(-[AWDF]|--(allow|warn|deny|forbid|force-warn))$/.test(flag)) {
+      const name = args[++i];
+      if (!name || name.startsWith('-')) throw new Error(`${flag} requires a lint name.`);
+      lints.push(flag, name);
+    } else if (/^(-[AWDF][\w:]|--(allow|warn|deny|forbid|force-warn)=.)/.test(flag)) {
+      lints.push(flag);
+    } else {
+      throw new Error(`Unsupported browser Clippy lint option: ${flag}`);
+    }
+  }
+  return { options, lints };
+}
+
 function testArguments(args) {
   const separator = args.indexOf('--');
   const options = separator < 0 ? args : args.slice(0, separator);
@@ -377,8 +396,15 @@ export async function checkRustFile(directory, source, output) {
   return { code: result.code, diagnostics };
 }
 
-export async function compileCargo(directory, manifest, source, output, { clippy = false, buildOnly = false, checkOnly = false, buildArgs = [], treeArgs, updateArgs, dependencyEdit, task, onLockfile, recordCompilerQuery } = {}) {
-  const options = task?.command === 'test' ? testArguments(task.args) : task?.args ?? buildArguments(buildArgs);
+export async function compileCargo(directory, manifest, source, output, { clippy = false, clippyArgs, buildOnly = false, checkOnly = false, buildArgs = [], treeArgs, updateArgs, dependencyEdit, task, onLockfile, recordCompilerQuery } = {}) {
+  const terminalClippy = clippyArgs && clippyArguments(clippyArgs);
+  if (terminalClippy?.options.includes('--help')) {
+    output.write(ENCODER.encode('Usage: cargo clippy [Cargo options] [-- lint flags]\n'
+      + 'Select packages with --workspace or -p, targets with --all-targets or --lib, and features with -F.\n'
+      + 'Set lint levels with -A, -W, -D, or -F, for example: cargo clippy --workspace -- -D warnings\n'));
+    return { code: 0 };
+  }
+  const options = terminalClippy?.options ?? (task?.command === 'test' ? testArguments(task.args) : task?.args ?? buildArguments(buildArgs));
   const loadCompiler = () => loadRustToolchain(clippy ? CLIPPY : undefined);
   // Let Cargo resolve run targets and enforce the lockfile before loading rustc.
   const needsBuild = task?.command !== 'run' && !dependencyEdit && !treeArgs && !updateArgs
@@ -434,7 +460,8 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     const lint = clippy && rustcOption(request.args, '--target') === TARGET
       && request.env.some(entry => entry.startsWith('CARGO_PRIMARY_PACKAGE='));
     const command = clippy ? ['clippy-driver', ...(lint ? [] : ['--rustc'])] : undefined;
-    if (!clippy && request.args.includes('--test') && rustcOption(request.args, '--target') === TARGET) {
+    if (lint && terminalClippy) request.args.push(...terminalClippy.lints);
+    if (request.args.includes('--test') && rustcOption(request.args, '--target') === TARGET) {
       testLibrary ??= loadBytes('libtest.rlib.gz').then(bytes => writeFile(root, '/sysroot/libtest.rlib', bytes, true));
       await testLibrary;
       request.args.push('--extern', 'test=/sysroot/libtest.rlib', '-Cpanic=abort', '-Zpanic-abort-tests');
@@ -531,7 +558,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
       lockfile: lock && { path: (project.workspace_root + '/Cargo.lock').slice(PROJECT.length + 1), bytes: lock },
     };
   }
-  const selected = buildOnly || task ? undefined : packageTarget(project, path, `${PROJECT}/${source}`, { check: clippy });
+  const selected = buildOnly || task || terminalClippy ? undefined : packageTarget(project, path, `${PROJECT}/${source}`, { check: clippy });
   const command = task ? [task.command] : clippy || checkOnly ? ['check'] : selected?.kind === 'test' ? ['test', '--no-run'] : ['build'];
   const build = await cargo([
     ...command,
