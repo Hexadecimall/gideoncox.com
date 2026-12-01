@@ -3,7 +3,7 @@ import { mountArchive, writeFile } from '../terminal-wasi.js?v=archive-mount-1';
 import { loadArchive, loadBytes, loadModule } from './assets.js?v=libtest-1';
 import { MAX_TOOL_BYTES } from './cargo-imports.js?v=registry-1';
 import { CargoRegistry, offlineCargoRegistry } from './cargo-registry.js?v=offline-1';
-import { cargoUsesOfflineMode } from './cargo-dependencies.js?v=offline-1';
+import { cargoNetworkOptions } from './cargo-dependencies.js?v=cargo-config-1';
 import { loadRustToolchain, RUST_ENV, runRustTool } from './rustc.js?v=registry-mount-1';
 
 import { compilerManifest } from './manifest.js';
@@ -185,7 +185,7 @@ async function runCompiler(compiler, root, request, loadHostLibraries, command =
 function buildArguments(args) {
   const switches = ['--workspace', '--all', '--all-features', '--no-default-features', '--release',
     '--lib', '--bins', '--examples', '--tests', '--benches', '--all-targets', '--locked', '--offline', '--frozen'];
-  const withValue = ['--package', '-p', '--exclude', '--features', '-F', '--bin', '--example', '--test', '--bench', '--profile'];
+  const withValue = ['--package', '-p', '--exclude', '--features', '-F', '--bin', '--example', '--test', '--bench', '--profile', '--config'];
   const options = [];
   for (let index = 0; index < args.length; index++) {
     const argument = args[index];
@@ -399,7 +399,7 @@ export async function checkRustFile(directory, source, output) {
   return { code: result.code, diagnostics };
 }
 
-export async function compileCargo(directory, manifest, source, output, { clippy = false, clippyArgs, buildOnly = false, checkOnly = false, buildArgs = [], treeArgs, registryCommand, dependencyEdit, task, onLockfile, recordCompilerQuery } = {}) {
+export async function compileCargo(directory, manifest, source, output, { clippy = false, clippyArgs, buildOnly = false, checkOnly = false, buildArgs = [], workingDirectory = '', treeArgs, registryCommand, dependencyEdit, task, onLockfile, recordCompilerQuery } = {}) {
   const terminalClippy = clippyArgs && clippyArguments(clippyArgs);
   if (terminalClippy?.options.includes('--help')) {
     output.write(ENCODER.encode('Usage: cargo clippy [Cargo options] [-- lint flags]\n'
@@ -432,6 +432,17 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   // Mount the user's project under its Zed path for the public metadata query.
   const metadataRoot = registryCommand?.name === 'metadata' ? registryCommand.root : undefined;
   const path = `${metadataRoot ?? PROJECT}/${manifest}`;
+  // A snapshot contains files, so the terminal may be in an otherwise empty directory.
+  let current = directory;
+  let hasConfig = current.contents.has('.cargo');
+  for (const name of workingDirectory.split('/').filter(Boolean)) {
+    if (name === '.' || name === '..') throw new Error('Invalid Cargo working directory.');
+    if (!current.contents.has(name)) current.contents.set(name, new Directory(new Map()));
+    current = current.contents.get(name);
+    if (!(current instanceof Directory)) throw new Error('Cargo working directory is not a directory.');
+    hasConfig ||= current.contents.has('.cargo');
+  }
+  const cwd = (metadataRoot ?? PROJECT) + (workingDirectory ? '/' + workingDirectory : '');
   const registry = new CargoRegistry();
   const analysis = new CargoAnalysis();
   const diagnostics = [];
@@ -486,21 +497,35 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   }
 
   let offline;
+  const mounts = () => [mount('.', current), ...(metadataRoot ? [mount(metadataRoot, directory)] : []),
+    mount('/', root, offline?.prepare)];
+  const cargoCommand = task?.command ?? registryCommand?.name ?? dependencyEdit?.action ?? (treeArgs ? 'tree' : 'build');
+  const network = cargoNetworkOptions(cargoCommand, task?.args ?? registryCommand?.args ?? dependencyEdit?.args ?? treeArgs ?? options);
+  if (!network.offline && (hasConfig || network.config.length)) {
+    // Ask the bundled Cargo for the merged value, including project and command-line overrides.
+    const value = capture();
+    const status = await runRustTool({
+      wasmModule: cargoModule, args: [CARGO, '-Zunstable-options', '-C', cwd, 'config', 'get',
+        'net.offline', '--format=json-value', ...network.config], env: CARGO_ENV, directories: mounts(),
+      stdout: value.write, stderr: () => {}, spawn: () => failure('Unexpected Cargo config subprocess.'),
+    });
+    network.offline = status === 0 && DECODER.decode(value.take()).trim() === 'true';
+  }
+  if (network.offline) {
+    offline = await offlineCargoRegistry();
+    root.contents.set('browser-registry', offline.directory);
+    // Project source replacements override this default in Cargo home.
+    writeFile(root, '/cargo-home/config.toml', ENCODER.encode(
+      '[source.crates-io]\nreplace-with="browser-cache"\n'
+      + '[source.browser-cache]\nlocal-registry="/browser-registry"\n'), true);
+  }
   const cargo = async ([subcommand, ...args], writeStdout) => {
-    if (cargoUsesOfflineMode(subcommand, args) && !offline) {
-      offline = await offlineCargoRegistry();
-      root.contents.set('browser-registry', offline.directory);
-      // Keep the registry default below explicit Cargo configuration.
-      writeFile(root, '/cargo-home/config.toml', ENCODER.encode(
-        '[source.crates-io]\nreplace-with="browser-cache"\n'
-        + '[source.browser-cache]\nlocal-registry="/browser-registry"\n'), true);
-    }
     const stdout = writeStdout ? undefined : capture(2 * MAX_TOOL_BYTES);
     const stderr = cargoTerminalOutput(output);
     const code = await runRustTool({
-      wasmModule: cargoModule, args: [CARGO, subcommand, '--manifest-path', path, ...args],
+      wasmModule: cargoModule, args: [CARGO, '-Zunstable-options', '-C', cwd, subcommand, '--manifest-path', path, ...args],
       env: task ? [...CARGO_ENV, `CARGO_TARGET_WASM32_WASIP1_RUNNER=${WASI_RUNNER}`] : CARGO_ENV,
-      directories: [mount('.', directory), ...(metadataRoot ? [mount(metadataRoot, directory)] : []), mount('/', root, offline?.prepare)],
+      directories: mounts(),
       stdout: writeStdout ?? stdout.write,
       stderr: stderr.write,
       spawn: async request => {
@@ -512,12 +537,11 @@ export async function compileCargo(directory, manifest, source, output, { clippy
             // Cargo run may spell its artifact relative to the WASI process root.
             const binaryPath = program?.startsWith('build/') ? '/' + program : program;
             const binary = binaryPath?.startsWith(BUILD + '/') && lookup(root, binaryPath)?.data;
-            const cwd = task.cwd ?? (request.cwd || PROJECT);
-            if (cwd !== PROJECT && !cwd.startsWith(PROJECT + '/')) return failure('Invalid Cargo working directory.');
-            // Empty terminal directories have no entries in the project snapshot.
-            const workingDirectory = lookup(root, cwd) ?? (task.cwd && new Directory(new Map()));
-            if (!binary?.length || !(workingDirectory instanceof Directory)) return failure('Invalid Cargo executable or directory.');
-            const mounts = () => [mount('.', workingDirectory), mount(PROJECT, directory)];
+            const runDirectory = task.command === 'run' ? cwd : request.cwd || PROJECT;
+            if (runDirectory !== PROJECT && !runDirectory.startsWith(PROJECT + '/')) return failure('Invalid Cargo working directory.');
+            const programDirectory = lookup(root, runDirectory);
+            if (!binary?.length || !(programDirectory instanceof Directory)) return failure('Invalid Cargo executable or directory.');
+            const mounts = () => [mount('.', programDirectory), mount(PROJECT, directory)];
             if (task.command === 'run') {
               // Cargo hands off a single executable. Finish processing compiler
               // diagnostics before starting it and let its exit code reach the shell.

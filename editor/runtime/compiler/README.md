@@ -144,6 +144,13 @@ run, test, check, Clippy, and dependency commands. For example,
 library relative to the terminal directory. Programs launched with `cargo run`
 keep that directory and receive arguments following `--`.
 
+Cargo reads `.cargo/config.toml` from the working directory and its ancestors
+inside the open folder. This also applies when `--manifest-path` selects a
+different package. A project can point to a relative vendor directory, set
+`net.offline = true` to reuse downloaded crates, or override settings for one
+command with `--config`. Use the current `config.toml` filename. The bundled
+WASI Cargo skips the deprecated extensionless filename.
+
 Run `cargo tree` to see the dependency graph for the browser's WASI target.
 Cargo's default tree uses the version and target information recorded from the
 shipped WASI rustc. Other target queries run rustc on demand. After updating

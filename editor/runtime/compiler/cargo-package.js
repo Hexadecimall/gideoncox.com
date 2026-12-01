@@ -7,8 +7,7 @@ const encoder = new TextEncoder();
 const decoder = () => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const valueOptions = new Set(['--edition', '--name', '--registry', '--vcs', '--color', '--config', '-Z']);
 
-// WASI libc starts at /. Resolve positional paths with Ark's current directory,
-// including for cargo init with its implicit "." argument.
+// Resolve package destinations inside Ark's open project before invoking Cargo.
 function packageArguments(action, args, resolve) {
   const result = [];
   let positional = false;
@@ -115,7 +114,7 @@ export async function createCargoPackage({ action, programArgs }, root, resolve,
   const output = bytes => chunks.push(bytes.slice());
   const code = await runRustTool({
     wasmModule: await loadModule('cargo.wasm.gz'), directories: [mount, home],
-    args: ['cargo', action, ...args], env: ['HOME=/cargo-home', 'CARGO_HOME=/cargo-home', 'CARGO_NEW_VCS=none'],
+    args: ['cargo', '-Zunstable-options', '-C', resolve('.'), action, ...args], env: ['HOME=/cargo-home', 'CARGO_HOME=/cargo-home', 'CARGO_NEW_VCS=none'],
     stdout: output, stderr: output, spawn: () => ({ code: 1, stdout: [], stderr: [] }),
   });
   const stream = decoder();

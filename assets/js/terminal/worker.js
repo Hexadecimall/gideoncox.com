@@ -92,7 +92,7 @@ async function handle(message) {
         const interrupt = message.interrupt && new Int32Array(message.interrupt);
         value = shell.run(message.source, interrupt, localProject && message.browserTasks);
         if (value.cargo && ['new', 'init'].includes(value.cargo.action)) {
-          const { createCargoPackage } = await import('../../../editor/runtime/compiler/cargo-package.js');
+          const { createCargoPackage } = await import('../../../editor/runtime/compiler/cargo-package.js?v=cargo-config-1');
           const interrupted = () => Boolean(interrupt && Atomics.load(interrupt, 0));
           let result;
           try {

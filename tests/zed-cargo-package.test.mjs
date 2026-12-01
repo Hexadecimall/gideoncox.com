@@ -60,6 +60,13 @@ test('WASI Cargo creates workspace members, preserves source, and rolls back fai
 
   cwd += '/app';
   mkdirSync(join(work, 'app'));
+  mkdirSync(join(work, 'app/.cargo'));
+  writeFileSync(join(work, 'app/.cargo/config.toml'), '[env');
+  const invalid = await run('new', 'broken');
+  assert.equal(invalid.code, 101, invalid.text);
+  assert.match(invalid.text, /config.toml/);
+  assert.equal(existsSync(join(work, 'app/broken')), false);
+  writeFileSync(join(work, 'app/.cargo/config.toml'), '[net]\noffline=true\n');
   const source = 'fn main() {}\n';
   writeFileSync(join(work, 'app/main.rs'), source);
   assert.equal((await run('init', '--name=custom', '--edition=2018')).code, 0);

@@ -2,7 +2,7 @@ import { LineBuffer } from '../terminal/line-buffer.js';
 import { joinBytes } from './lsp-stream.js';
 import { isBrowserProject } from './paths.js';
 
-const WORKER = '/editor/runtime/ark/worker.js?v=cargo-metadata-1';
+const WORKER = '/editor/runtime/ark/worker.js?v=cargo-config-1';
 const SESSION_PREFIX = 'browser-shell:';
 const LINE_LIMIT = 16_384;
 const encoder = new TextEncoder();
@@ -184,7 +184,7 @@ class BrowserShellProcess {
 
   async openCargo({ action, programArgs }) {
     const { root } = this.mount;
-    const { selectCargoManifest, CargoManifestError } = await import('../../../editor/runtime/compiler/cargo-dependencies.js?v=manifest-1');
+    const { selectCargoManifest, CargoManifestError } = await import('../../../editor/runtime/compiler/cargo-dependencies.js?v=cargo-config-1');
     const selected = selectCargoManifest(action, programArgs, root, this.cwd);
     if (selected.script) {
       const [kind] = await this.project.fs(root, 'metadata', [selected.script]);

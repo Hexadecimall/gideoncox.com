@@ -770,6 +770,34 @@ test('Cargo checks, unpacks, and compiles direct and transitive sparse registry 
   assert.match(fresh.output, /crate answer: 102/);
 });
 
+test('Cargo discovers nested config from the terminal and builds with a relative vendor directory', async () => {
+  const pkg = (name, rest = '') => `[package]\nname="${name}"\nversion="0.1.0"\nedition="2021"\n${rest}`;
+  const files = {
+    'repo/.cargo/config.toml': '[source.crates-io]\nreplace-with="vendored"\n[source.vendored]\ndirectory="vendor"\n[env]\nPARENT="base"\nLAYER="root"',
+    'repo/tools/.cargo/config.toml': '[env]\nLAYER="tools"',
+    'repo/client/.cargo/config.toml': '[env]\nLAYER="client"',
+    'repo/client/Cargo.toml': pkg('client', '[dependencies]\nsavedlib="=0.1.0"'),
+    'repo/client/src/main.rs': 'fn main(){println!("{} {} {}",env!("PARENT"),env!("LAYER"),savedlib::value())}',
+    'repo/vendor/savedlib/Cargo.toml': pkg('savedlib'),
+    'repo/vendor/savedlib/.cargo-checksum.json': '{"files":{},"package":null}',
+    'repo/vendor/savedlib/src/lib.rs': 'pub fn value()->u8{42}',
+  };
+  const job = { command: 'browser-rust', target: 'cargo-run', script: 'repo/client/Cargo.toml', files };
+  async function runCargo(subdir) {
+    return run({ ...job, cargoDirectory: cwd + '/repo/' + subdir, programArgs: ['--offline'] });
+  }
+  const tools = await runCargo('tools/empty');
+  assert.equal(tools.code, 0, tools.output);
+  assert.match(tools.output, /base tools 42/);
+  const client = await runCargo('client');
+  assert.equal(client.code, 0, client.output);
+  assert.match(client.output, /base client 42/);
+  files['repo/tools/.cargo/config.toml'] = '[env';
+  const invalid = await runCargo('tools');
+  assert.equal(invalid.code, 101, invalid.output);
+  assert.match(invalid.output, /config.toml/);
+});
+
 test('Cargo resolves offline from downloaded crates, checks archives and enforces frozen lockfiles', async t => {
   const packages = new Map();
   const cache = {
@@ -819,6 +847,12 @@ test('Cargo resolves offline from downloaded crates, checks archives and enforce
   assert.match(frozen.output, /offline 42/);
   assert.equal(frozen.lockfile, undefined);
   for (const resource of ['config.json', 'savedcrate', 'savedcrate-0.1.0.crate']) assert.equal(frozen.fetched.has(resource), false);
+  const configuredOffline = await run({ ...job, target: 'cargo-run', files: {
+    ...files, '.cargo/config.toml': '[net]\noffline=true',
+  } });
+  assert.equal(configuredOffline.code, 0, configuredOffline.output);
+  assert.match(configuredOffline.output, /offline 42/);
+  assert.equal(configuredOffline.fetched.has('savedcrate'), false);
   delete files['Cargo.lock'];
   files['Cargo.toml'] = files['Cargo.toml'].replace('=0.1.0', '0.1');
   const offline = await run({ ...job, target: 'cargo-build', programArgs: ['--offline'] });

@@ -24,14 +24,18 @@ function runOptionTakesValue(arg) {
   return runValueOptions.has(arg) || /^-[vqr]*[pFjZ]$/.test(arg);
 }
 
-export function cargoUsesOfflineMode(command, args) {
+export function cargoNetworkOptions(command, args) {
+  const config = [];
+  let offline = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--' || (command === 'run' && (arg === '-' || !arg.startsWith('-')))) break;
-    if (arg === '--offline' || arg === '--frozen') return true;
-    if (command === 'run' && runOptionTakesValue(arg) && args[i + 1] && !args[i + 1].startsWith('-')) i++;
+    if (arg === '--offline' || arg === '--frozen') offline = true;
+    if (arg === '--config' && i + 1 < args.length) config.push(arg, args[++i]);
+    else if (arg.startsWith('--config=')) config.push(arg);
+    else if (command === 'run' && runOptionTakesValue(arg) && args[i + 1] && !args[i + 1].startsWith('-')) i++;
   }
-  return false;
+  return { offline, config };
 }
 
 export function selectCargoManifest(action, args, root, cwd) {
@@ -79,7 +83,7 @@ export function cargoDependencyArgs(action, args, root, cwd) {
     const attached = /^-p=?(.+)$/.exec(arg);
     const equal = arg.indexOf('=');
     const flag = attached ? '-p' : equal < 0 ? arg : arg.slice(0, equal);
-    if (!['--target', '-p', '--package'].includes(flag) && !(action === 'add' && addValues.has(flag))) {
+    if (!['--config', '--target', '-p', '--package'].includes(flag) && !(action === 'add' && addValues.has(flag))) {
       throw new Error(`Unsupported browser option for cargo ${action}: ${flag}`);
     }
     const value = attached?.[1] ?? (equal < 0 ? args[++index] : arg.slice(equal + 1));

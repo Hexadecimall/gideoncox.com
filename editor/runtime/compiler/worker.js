@@ -261,7 +261,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-offline-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-config-1');
   const manifest = findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -271,7 +271,10 @@ async function rustBuild(job, settings, output) {
     postMessage({ cargoLockfile: { path, bytes, original } });
   };
   async function buildCargo(options) {
-    const result = await compileCargo(project.dir, manifest, source, output, { ...options, onLockfile });
+    const workingDirectory = job.cargoDirectory
+      ? (job.cargoDirectory === job.cwd ? '' : relative(job.cwd, job.cargoDirectory))
+      : manifest.split('/').slice(0, -1).join('/');
+    const result = await compileCargo(project.dir, manifest, source, output, { ...options, workingDirectory, onLockfile });
     if (result.buildOutput) {
       try {
         const { saveRegistry } = await import('../rust/registry-cache.js?v=cargo-features-1');
@@ -284,7 +287,7 @@ async function rustBuild(job, settings, output) {
     if (!manifest || !job.programArgs?.length) throw new Error('Choose a Cargo package and a dependency.');
     const action = job.target === 'cargo-add' ? 'add' : 'remove';
     const original = name => job.files.find(([path]) => path === job.cwd + '/' + name)?.[1];
-    const { cargoDependencyArgs } = await import('./cargo-dependencies.js?v=offline-1');
+    const { cargoDependencyArgs } = await import('./cargo-dependencies.js?v=cargo-config-1');
     const args = cargoDependencyArgs(action, job.programArgs, job.cwd, job.cargoDirectory ?? job.cwd);
     const { code, manifests, lockfile } = await buildCargo({ dependencyEdit: { action, args } });
     if (code === 0) postMessage({
@@ -321,8 +324,6 @@ async function rustBuild(job, settings, output) {
         command: 'run',
         // Older terminal sessions send only application arguments with the WASI target.
         args: job.target === 'wasi' ? ['--', ...(settings.args ?? [])] : job.programArgs ?? [],
-        cwd: job.cargoDirectory && job.cargoDirectory !== job.cwd
-          ? '/workspace/' + relative(job.cwd, job.cargoDirectory) : '/workspace',
       };
     } else if (job.target === 'cargo-test') {
       task = {
