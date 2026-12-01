@@ -297,7 +297,7 @@ async function rustBuild(job, settings, output) {
     });
     return { code };
   }
-  if (['cargo-tree', 'cargo-metadata', 'cargo-fetch', 'cargo-update'].includes(job.target)) {
+  if (['cargo-tree', 'cargo-metadata', 'cargo-fetch', 'cargo-update', 'cargo-generate-lockfile'].includes(job.target)) {
     if (!manifest) throw new Error('No Cargo.toml in this file’s project.');
     const args = job.programArgs ?? [];
     return buildCargo(job.target === 'cargo-tree' ? { treeArgs: args } : { registryCommand: { name: job.target.slice('cargo-'.length), args, root: job.cwd } });

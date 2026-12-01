@@ -716,6 +716,17 @@ test('Cargo checks, unpacks, and compiles direct and transitive sparse registry 
     'src/main.rs': 'fn main() { println!("crate answer: {}", shared::answer()); }',
   };
   const options = { command: 'browser-rust', script: 'src/main.rs', registry, files };
+  const generate = { ...options, target: 'cargo-generate-lockfile' };
+  const locked = await run({ ...generate, programArgs: ['--locked'] });
+  assert.equal(locked.code, 101, locked.output);
+  assert.equal(locked.lockfile, undefined);
+  const generated = await run(generate);
+  assert.equal(generated.code, 0, generated.output);
+  assert.equal(generated.lockfile.path, 'Cargo.lock');
+  const lock = new TextDecoder().decode(generated.lockfile.bytes);
+  assert.match(lock, /name = "qateshared"/);
+  assert.match(lock, /name = "qatesource"/);
+  assert.ok(![...generated.fetched.keys()].some(name => name.endsWith('.crate') || name === 'rustc.wasm.gz'));
   const metadata = await run({ ...options, target: 'cargo-metadata', programArgs: ['--format-version', '1'] });
   assert.equal(metadata.code, 0, metadata.output);
   const graph = JSON.parse(metadata.output.split(/\r?\n/).find(line => line.startsWith('{')));

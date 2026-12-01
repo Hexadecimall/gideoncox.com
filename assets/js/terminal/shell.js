@@ -80,12 +80,12 @@ export class Shell {
         const args = this.expand(node.words.slice(1));
         if (command === 'cargo') {
           const [action] = args;
-          if (['new', 'init', 'build', 'check', 'test', 'tree', 'metadata', 'fetch', 'update', 'run', 'clippy'].includes(action)
+          if (['new', 'init', 'build', 'check', 'test', 'tree', 'metadata', 'fetch', 'update', 'generate-lockfile', 'run', 'clippy'].includes(action)
             || ((action === 'add' || action === 'remove') && args.length > 1)) {
             return { ...empty(), cwd: this.env.PWD, cargo: { action, programArgs: args.slice(1) } };
           }
           this.status = args.length && args[0] !== '--help' ? 2 : 0;
-          return { ...empty(this.status), out: 'Usage: cargo new [options] path | cargo init [options] [path] | cargo check [options] | cargo build [options] | cargo run [options] [-- args] | cargo test [options] | cargo clippy [options] [-- lint flags] | cargo tree [options] | cargo metadata [options] | cargo fetch [options] | cargo update [options] | cargo add [options] crate[@version] | cargo add --path directory | cargo remove [options] crate\n', cwd: this.env.PWD };
+          return { ...empty(this.status), out: 'Usage: cargo new [options] path | cargo init [options] [path] | cargo check [options] | cargo build [options] | cargo run [options] [-- args] | cargo test [options] | cargo clippy [options] [-- lint flags] | cargo tree [options] | cargo metadata [options] | cargo fetch [options] | cargo generate-lockfile [options] | cargo update [options] | cargo add [options] crate[@version] | cargo add --path directory | cargo remove [options] crate\n', cwd: this.env.PWD };
         }
         const endOfOptions = args[0] === '--';
         if (endOfOptions) args.shift();
