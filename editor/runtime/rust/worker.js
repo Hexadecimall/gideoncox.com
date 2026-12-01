@@ -1,9 +1,10 @@
 import { Directory, Fd, File, OpenFile, PreopenDirectory, ConsoleStdout } from './wasi/index.js';
 import { WASIFarm, wait_async_polyfill } from './wasi-threads.js';
 import { browserRustProject, SYSROOT } from './project.js?v=vendor-links-1';
+import { RustServerLog } from './server-log.js';
 import { allocateRustMemory } from './shared-memory.js?v=1';
 import { TOOLCHAIN } from './standard-library.js';
-import { LspFrames, applyDocumentChanges, documentReplacement, lspFrame } from '/assets/js/zed/lsp-stream.js?v=document-edits-1';
+import { LspFrames, applyDocumentChanges, documentReplacement, lspFrame } from '../../../assets/js/zed/lsp-stream.js?v=document-edits-1';
 import { createRustfmt, rustfmtConfig } from './rustfmt/format.js?v=cache-1';
 import { filePath, fileUri, RustDiagnostics } from './diagnostics.js?v=quickfix-1';
 
@@ -30,8 +31,20 @@ let clippyOnSave = false;
 let projectSignature;
 let toolchain;
 let initializeId;
+let initializeReplied = false;
+let initialized = false;
+let configurationPending = false;
 
 const publish = message => postMessage({ type: 'lsp', message });
+function fail(message) {
+  if (initializeReplied) {
+    // Zed displays registered server failures in Language Servers → View Message.
+    publish({ jsonrpc: '2.0', method: 'experimental/serverStatus',
+      params: { health: 'error', quiescent: true, message } });
+  }
+  postMessage({ type: 'failed', message });
+}
+
 const diagnostics = new RustDiagnostics(publish, uri => documents.get(uri) ?? projectFiles?.get(filePath(uri)),
   uri => documentVersions.get(uri));
 
@@ -93,6 +106,7 @@ class Output extends Fd {
         diagnostics.fromAnalyzer(message);
       } else {
         if (message.id === initializeId && message.result?.capabilities) {
+          initializeReplied = true;
           message.result.capabilities.documentFormattingProvider = true;
         }
         const request = message.method === undefined && codeActionRequests.get(message.id);
@@ -158,9 +172,13 @@ function refreshProject() {
   if (!settings) return;
   const previous = projectSignature;
   settings = rustSettings(settings);
-  if (projectSignature !== previous) {
-    send({ jsonrpc: '2.0', method: 'workspace/didChangeConfiguration', params: { settings } });
-  }
+  if (projectSignature !== previous) notifyConfiguration();
+}
+
+function notifyConfiguration() {
+  // The native server expects initialized as the next message after its initialize reply.
+  configurationPending = !initialized;
+  if (initialized) send({ jsonrpc: '2.0', method: 'workspace/didChangeConfiguration', params: { settings } });
 }
 
 function applySettings(options) {
@@ -239,12 +257,17 @@ function handleLsp(message) {
     settings = applySettings(message.params.initializationOptions);
     message.params.initializationOptions = settings;
   } else if (message.method === 'initialized') {
+    send(message);
+    initialized = true;
+    if (configurationPending) notifyConfiguration();
     diagnostics.initialize();
+    return;
   } else if (message.method === 'workspace/didChangeConfiguration') {
     const options = message.params?.settings;
     settings = options && typeof options === 'object' && ('check' in options || 'checkOnSave' in options)
       ? applySettings(options) : rustSettings(options);
-    message.params = { settings };
+    notifyConfiguration();
+    return;
   } else if (message.method === 'textDocument/didOpen') {
     const { uri, text, version } = message.params.textDocument;
     const key = fileUri(filePath(uri));
@@ -287,10 +310,10 @@ async function start({ root, files, wasmModule, stdlib }) {
   for (const [path, bytes] of projectFiles) writeFile(path, bytes);
   wait_async_polyfill();
   const memory = allocateRustMemory(1024);
-  const stderr = ConsoleStdout.lineBuffered(line => {
-    if (line.includes('thread caused non-unwinding panic')) {
-      postMessage({ type: 'failed', message: 'A rust-analyzer thread panicked.' });
-    }
+  const log = new RustServerLog();
+  const stderr = new ConsoleStdout(bytes => {
+    log.write(bytes);
+    if (log.panicked) fail(log.failure('A rust-analyzer thread panicked.'));
   });
   const farm = new WASIFarm(new OpenFile(new File([])), new Output(), stderr, [preopen], {
       unknown_fn(message) {
@@ -307,13 +330,13 @@ async function start({ root, files, wasmModule, stdlib }) {
     if (data.type === 'failed' || data.type === 'exit') {
       farm.destroy();
       server.terminate();
-      postMessage({ type: 'failed', message: data.message || `rust-analyzer exited with status ${data.code}.` });
+      fail(log.failure(data.message || `rust-analyzer exited with status ${data.code}.`));
     }
   };
   server.onerror = error => {
     farm.destroy();
     server.terminate();
-    postMessage({ type: 'failed', message: error.message || 'rust-analyzer could not start.' });
+    fail(log.failure(error.message || 'rust-analyzer could not start.'));
   };
   server.postMessage({ type: 'start', wasiRef: farm.get_ref(), wasmModule, memory });
 }
@@ -336,6 +359,6 @@ addEventListener('message', async ({ data }) => {
       }
     }
   } catch (error) {
-    postMessage({ type: 'failed', message: error?.message ?? String(error) });
+    fail(error?.message ?? String(error));
   }
 });

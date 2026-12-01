@@ -272,3 +272,50 @@ test('concurrent Rust worktrees share code and immutable source bytes, and relea
   await service.processClose(two.id);
   assert.equal(service.runtime, undefined);
 });
+
+test('rust-analyzer reports bounded native stderr on exit, including an unfinished line', async () => {
+  const { RustServerLog } = await import('../editor/runtime/rust/server-log.js');
+  const log = new RustServerLog();
+  assert.equal(log.failure('exit 1'), 'exit 1');
+  log.write(bytes.encode('old\nold\nold\nold\nold\n'));
+  const detail = bytes.encode('error: unexpected notification • ' + 'x'.repeat(4000));
+  for (const byte of detail) log.write(Uint8Array.of(byte));
+  log.write(bytes.encode('\nthread caused non-unwinding '));
+  log.write(bytes.encode('panic'));
+  assert.equal(log.panicked, true);
+  assert.match(log.failure('exit 1'), /unexpected notification •/);
+  assert.ok(log.failure('exit 1').endsWith('thread caused non-unwinding panic'));
+  assert.ok(log.failure('exit 1').length < 500);
+});
+
+test('the shipped rust-analyzer accepts project changes during its initialize handshake', { timeout: 20000 }, async t => {
+  const { WorkerHost } = await import('./fixtures/zed-worker-host.mjs');
+  const { readFile } = await import('node:fs/promises');
+  const { gunzipSync } = await import('node:zlib');
+  const { unpackStandardLibrary } = await import('../editor/runtime/rust/standard-library.js');
+  const runtime = new URL('../editor/runtime/rust/', import.meta.url);
+  const unpack = async name => gunzipSync(await readFile(new URL(name, runtime)));
+  const [wasmModule, stdlib] = await Promise.all([
+    unpack('rust-analyzer.wasm.gz').then(data => WebAssembly.compile(data)),
+    unpack('sysroot.json.gz').then(unpackStandardLibrary),
+  ]);
+  const worker = new WorkerHost(new URL('worker.js', runtime));
+  t.after(() => worker.terminate());
+  const lsp = message => worker.postMessage({ type: 'lsp', message: { jsonrpc: '2.0', ...message } });
+  await new Promise((resolve, reject) => {
+    worker.onerror = reject;
+    worker.onmessage = ({ data }) => {
+      if (data.type === 'failed') return reject(new Error(data.message));
+      if (data.type === 'ready') {
+        lsp({ method: 'initialize', id: 1, params: { processId: null, rootUri: 'file://' + root, capabilities: {} } });
+      } else if (data.message?.id === 1 && data.message.result?.capabilities) {
+        worker.postMessage({ type: 'file', path: root + '/second.rs', bytes: bytes.encode('fn second() {}') });
+        lsp({ method: 'initialized', params: {} });
+        lsp({ method: 'shutdown', id: 2, params: null });
+      } else if (data.message?.id === 2 && data.message.result === null) {
+        resolve();
+      }
+    };
+    worker.postMessage({ type: 'start', root, files: [...fileMap({ 'first.rs': 'fn first() {}' })], wasmModule, stdlib });
+  });
+});
