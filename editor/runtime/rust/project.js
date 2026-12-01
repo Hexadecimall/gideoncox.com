@@ -161,8 +161,8 @@ function looseCrates(files, root) {
   }));
 }
 
-function linkRegistryCrates(crates, registries) {
-  const localCrates = new Map(crates.map(crate => [crate.root_module, crate]));
+function linkCargoCrates(crates, registries) {
+  const localCrates = new Map(crates.map((crate, index) => [crate.root_module, index]));
   for (const { root, libraries, links } of registries) {
     // Keep feature selections independent when two workspaces use the same release.
     const indices = new Map();
@@ -174,17 +174,22 @@ function linkRegistryCrates(crates, registries) {
         source: { include_dirs: [lib.base], exclude_dirs: [] },
       });
     }
+    const indexFor = source => source.startsWith('/workspace/')
+      ? localCrates.get(root + source.slice('/workspace'.length))
+      : indices.get(source);
     for (const { source, deps, features } of links) {
-      const local = source.startsWith('/workspace/') ? root + source.slice('/workspace'.length) : null;
-      const crate = local ? localCrates.get(local) : crates[indices.get(source)];
+      const crate = crates[indexFor(source)];
       if (!crate) continue;
-      if (local && Array.isArray(features)) {
+      if (source.startsWith('/workspace/') && Array.isArray(features)) {
         crate.cfg = [...crate.cfg.filter(cfg => !cfg.startsWith('feature="')),
           ...features.map(feature => 'feature=' + JSON.stringify(feature))];
       }
       for (const [name, path] of deps) {
-        const index = indices.get(path);
-        if (index !== undefined && !crate.deps.some(dep => dep.name === name)) crate.deps.push({ crate: index, name });
+        const index = indexFor(path);
+        if (index === undefined || crates[index] === crate) continue;
+        const existing = crate.deps.find(dep => dep.name === name);
+        if (existing) existing.crate = index;
+        else crate.deps.push({ crate: index, name });
       }
     }
   }
@@ -203,6 +208,6 @@ export function browserRustProject(files, root, buildOutputs = new Map(), regist
   }
   const crates = rustProjectFromCargo(files, root, buildOutputs);
   if (!crates.length) return { sysroot_src: SYSROOT, crates: looseCrates(files, root) };
-  linkRegistryCrates(crates, registries);
+  linkCargoCrates(crates, registries);
   return { sysroot_src: SYSROOT, crates };
 }

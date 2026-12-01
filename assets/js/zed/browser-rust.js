@@ -1,7 +1,7 @@
 import { BrowserLanguageServer } from './browser-language-server.js?v=project-snapshot-2';
 
 import { SYSROOT } from '../../../editor/runtime/rust/standard-library.js';
-import { analysisBytes, isCargoInput, restoreRegistries } from '../../../editor/runtime/rust/registry-cache.js?v=cargo-features-1';
+import { analysisBytes, isCargoInput, restoreRegistries } from '../../../editor/runtime/rust/registry-cache.js?v=vendor-links-1';
 
 const MAX_GENERATED_BYTES = 8 * 1024 * 1024;
 const MAX_BUILD_PACKAGES = 32;
@@ -21,7 +21,7 @@ function loadRustRuntime(signal) {
 }
 
 export class BrowserRust extends BrowserLanguageServer {
-  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=rustfmt-cache-1', { type: 'module' }),
+  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=vendor-links-1', { type: 'module' }),
     checkOnSave, loadRuntime = loadRustRuntime) {
     super(zed, {
       command: 'rust-analyzer', makeWorker,

@@ -7,7 +7,7 @@ import { cargoNetworkOptions } from './cargo-dependencies.js?v=cargo-config-1';
 import { loadRustToolchain, RUST_ENV, runRustTool } from './rustc.js?v=registry-mount-1';
 
 import { compilerManifest } from './manifest.js';
-import { CargoAnalysis } from './cargo-analysis.js?v=cargo-features-1';
+import { CargoAnalysis } from './cargo-analysis.js?v=vendor-links-1';
 
 const PROJECT = '/workspace';
 const BUILD = '/build';

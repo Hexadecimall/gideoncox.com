@@ -776,11 +776,14 @@ test('Cargo discovers nested config from the terminal and builds with a relative
     'repo/.cargo/config.toml': '[source.crates-io]\nreplace-with="vendored"\n[source.vendored]\ndirectory="vendor"\n[env]\nPARENT="base"\nLAYER="root"',
     'repo/tools/.cargo/config.toml': '[env]\nLAYER="tools"',
     'repo/client/.cargo/config.toml': '[env]\nLAYER="client"',
-    'repo/client/Cargo.toml': pkg('client', '[dependencies]\nsavedlib="=0.1.0"'),
-    'repo/client/src/main.rs': 'fn main(){println!("{} {} {}",env!("PARENT"),env!("LAYER"),savedlib::value())}',
+    'repo/client/Cargo.toml': pkg('client', '[dependencies]\nfixture={package="savedlib",version="=0.1.0"}\n[dependencies.older]\npackage="savedlib"\nversion="=0.0.1"'),
+    'repo/client/src/main.rs': 'fn main(){println!("{} {} {}",env!("PARENT"),env!("LAYER"),fixture::value() + older::value())}',
     'repo/vendor/savedlib/Cargo.toml': pkg('savedlib'),
     'repo/vendor/savedlib/.cargo-checksum.json': '{"files":{},"package":null}',
-    'repo/vendor/savedlib/src/lib.rs': 'pub fn value()->u8{42}',
+    'repo/vendor/savedlib/src/lib.rs': 'pub fn value()->u8{40}',
+    'repo/vendor/older/Cargo.toml': pkg('savedlib').replace('0.1.0', '0.0.1'),
+    'repo/vendor/older/.cargo-checksum.json': '{"files":{},"package":null}',
+    'repo/vendor/older/src/lib.rs': 'pub fn value()->u8{2}',
   };
   const job = { command: 'browser-rust', target: 'cargo-run', script: 'repo/client/Cargo.toml', files };
   async function runCargo(subdir) {
@@ -792,6 +795,15 @@ test('Cargo discovers nested config from the terminal and builds with a relative
   const client = await runCargo('client');
   assert.equal(client.code, 0, client.output);
   assert.match(client.output, /base client 42/);
+  const entries = new Map(Object.entries(files).map(([path, text]) => [cwd + '/' + path, encoder.encode(text)]));
+  const snapshot = client.buildOutput.registry;
+  const { crates } = browserRustProject(entries, cwd, new Map(), [{ ...snapshot, root: cwd }]);
+  const app = crates.find(crate => crate.display_name === 'client');
+  const dependency = app.deps.find(dep => dep.name === 'fixture');
+  assert.equal(crates[dependency?.crate]?.root_module, cwd + '/repo/vendor/savedlib/src/lib.rs');
+  const older = app.deps.find(dep => dep.name === 'older');
+  assert.equal(crates[older?.crate]?.root_module, cwd + '/repo/vendor/older/src/lib.rs');
+  assert.equal(snapshot.libraries.length, 0, 'vendored source already lives in the project');
   files['repo/tools/.cargo/config.toml'] = '[env';
   const invalid = await runCargo('tools');
   assert.equal(invalid.code, 101, invalid.output);

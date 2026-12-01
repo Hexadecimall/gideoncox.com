@@ -34,8 +34,13 @@ export class CargoAnalysis {
     for (const item of artifacts) {
       const base = item.manifest_path.slice(0, -'/Cargo.toml'.length);
       const source = item.target.src_path;
-      if (!base.startsWith(registryPrefix) || !source.startsWith(base + '/')
-          || !item.target.crate_types.some(type => type === 'lib' || type === 'rlib')) continue;
+      if (!item.target.crate_types.some(type => type === 'lib' || type === 'rlib')) continue;
+      if (source.startsWith('/workspace/')) {
+        // Path and vendored libraries are already present in the editor's worktree.
+        for (const path of item.filenames) filenames.set(path, source);
+        continue;
+      }
+      if (!base.startsWith(registryPrefix) || !source.startsWith(base + '/')) continue;
       const files = [];
       let size = 0;
       function collect(directory, prefix) {

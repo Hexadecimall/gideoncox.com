@@ -219,6 +219,12 @@ test('restoring registry sources requires matching Cargo inputs and Rust toolcha
   workspaces.set(root + '/shared/Cargo.toml', bytes.encode('changed path dependency'));
   assert.notEqual(await firstKey(), first);
 
+  const fromTools = () => cargoFingerprint(root, workspaces, undefined, versions, root + '/first', [], root + '/tools');
+  const fromToolsKey = await fromTools();
+  workspaces.set(root + '/first/.cargo/config.toml', bytes.encode('[net]\noffline=true'));
+  assert.equal(await fromTools(), fromToolsKey, 'manifest directory is outside Cargo’s config search path');
+  workspaces.set(root + '/tools/.cargo/config.toml', bytes.encode('[net]\noffline=true'));
+  assert.notEqual(await fromTools(), fromToolsKey, 'a new terminal config changes the resolved dependency inputs');
 });
 
 test('concurrent Rust worktrees share code and immutable source bytes, and release them on exit', async t => {

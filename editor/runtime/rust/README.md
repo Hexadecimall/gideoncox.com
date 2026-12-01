@@ -12,9 +12,10 @@ rust-analyzer retry with a smaller maximum while keeping their initial memory.
 Standalone Rust files, local Cargo packages, Cargo path dependencies, and
 `rust-project.json` workspaces use rust-analyzer's crate graph and native
 diagnostics. A local Cargo manifest supplies package names, editions, library
-roots, binary and example targets, and default feature flags. Cargo supplies the resolved registry
-dependencies after a successful build. Go to Definition opens source files from
-those dependencies and from the bundled standard library. Procedural macro
+roots, binary and example targets, and default feature flags. After a successful
+build, Cargo supplies the dependency names and library targets it passed to rustc.
+Go to Definition follows renamed dependencies into the selected registry version
+or the project's vendored source. It also opens the bundled standard library. Procedural macro
 expansion remains pending.
 
 [Run and Build](../compiler/README.md) uses browser-hosted Cargo for an

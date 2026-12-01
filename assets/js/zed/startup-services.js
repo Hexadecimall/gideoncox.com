@@ -3,8 +3,8 @@ import { installNativeTerminal } from './native-terminal.js?v=cargo-config-1';
 import { installNativeHost } from './native-host.js?v=project-scan-1';
 import { BrowserPython } from './browser-python.js?v=project-snapshot-2';
 import { BrowserClangd } from './browser-clangd.js?v=offline-lsp-1';
-import { BrowserRust } from './browser-rust.js?v=project-snapshot-2';
-import { BrowserRunBridge } from './browser-run.js?v=cargo-config-1';
+import { BrowserRust } from './browser-rust.js?v=vendor-links-1';
+import { BrowserRunBridge } from './browser-run.js?v=vendor-links-1';
 import { BrowserGit } from './browser-git.js?v=uncommit-1';
 import { openBrowserDatabase } from './browser-database.js?v=history-1';
 
