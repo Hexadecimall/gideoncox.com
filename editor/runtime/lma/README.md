@@ -6,7 +6,7 @@ Use **Find Models** to search Hugging Face or enter an exact `owner/repository`.
 
 ## Browser models
 
-For Agent chat with project tools, search for `unsloth/Qwen3-0.6B-GGUF`, download `Qwen3-0.6B-Q4_K_M.gguf`, then click **Load** under **Downloaded Models** and select the model in the Agent Panel. This 397 MB model has an 8,192-token context and supports file reads, directory listings, text search, and path search. Zed’s Agent profile, workspace trust, and permissions apply. Project data and inference stay in the browser.
+For Agent chat with project tools, search for `unsloth/Qwen3-0.6B-GGUF`, download `Qwen3-0.6B-Q4_K_M.gguf`, then click **Load** under **Downloaded Models** and select the model in the Agent Panel. This 397 MB model has an 8,192-token context and supports file reads, directory listings, text search, path search, and project diagnostics. Ask for errors in a specific file to get their locations and messages, or ask for a project-wide summary. Zed’s Agent profile, workspace trust, and permissions apply. Project data and inference stay in the browser.
 
 For inline predictions, choose **LMA** in **Settings → AI → Edit Predictions** or in the Edit Prediction status menu. LMA uses the active browser model under **Downloaded Models**. **Use for Edit Prediction** in the model library selects the same provider.
 

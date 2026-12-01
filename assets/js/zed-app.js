@@ -2,7 +2,7 @@ import { prepareEditorIsolation } from './zed/isolation.js?v=2';
 import { editorWasmResponse } from './zed/wasm-cache.js?v=4';
 
 const loading = document.querySelector('#loading');
-const build = 'c3aa4ea8387a';
+const build = '1071862de6b5';
 const gzip = true;
 const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -53,7 +53,7 @@ async function downloadWasm() {
 async function prepareRuntime(notifyDatabase) {
   const [zed, { prepareEditorServices }] = await Promise.all([
     import(`/assets/vendor/zed/pkg/zed_browser_probe.js?v=${build}`),
-    import('./zed/startup-services.js?v=rust-handshake-1'),
+    import('./zed/startup-services.js?v=agent-diagnostics-1'),
   ]);
   await prepareEditorServices(zed, notifyDatabase);
   return zed;

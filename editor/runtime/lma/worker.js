@@ -1,4 +1,4 @@
-import { QwenToolStream, qwenToolPrompt } from './qwen-tools.js?v=3';
+import { QwenToolStream, qwenToolPrompt } from './qwen-tools.js?v=diagnostics-1';
 
 const MODEL_CONTEXT_TOKENS = 8192;
 const OUTPUT_BYTES = 4096;
@@ -35,7 +35,7 @@ async function loadModel(files, kind) {
   if (!runtime) {
     // Keep llama.cpp on the worker and read from the Blob, keeping a second full
     // model out of the WebAssembly heap.
-    const version = new URL(import.meta.url).search;
+    const version = '?v=qwen35-mtp-1';
     const { default: createRuntime } = await import(`./lma-runtime.mjs${version}`);
     runtime = await createRuntime({
       locateFile: path => new URL(`${path}${version}`, import.meta.url).href,

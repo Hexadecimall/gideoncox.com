@@ -55,7 +55,7 @@ menu. The pending controls display a Zed notification when activated.
 - Developer extensions, extension execution, grammars, and extension-provided language servers.
 - Browser LSP runners for languages beyond C/C++, Python and Rust.
 - Rust browser tooling for Git and private registry dependencies, build scripts that launch external tools, and procedural macros. Additional native targets and build-system integration for browser C, C++, and Zig projects.
-- Collaboration, authentication, hosted services, and full Agent tool support. Browser LMA supports read-only project tools.
+- Collaboration, authentication, hosted services, and full Agent tool support. Browser LMA supports read-only project tools, including Zed’s file and project diagnostics.
 - Audit remaining desktop workspace and session state for browser persistence.
 - Desktop platform integrations, multiple OS windows and native file dialogs.
 - Broader keyboard, IME, accessibility, touch and browser compatibility testing.

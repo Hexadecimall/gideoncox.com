@@ -5,6 +5,7 @@ const END = '<|im_end|>';
 const MAX_TOOL_BYTES = 16_384;
 const DEFAULT_SYSTEM = 'You are Qwen, created by Alibaba Cloud. You are a helpful assistant.';
 const MODEL_TOOL_DESCRIPTIONS = {
+  diagnostics: 'Get errors and warnings for one project file, or a summary for the whole project.',
   find_path: 'Find project files matching a glob.',
   grep: 'Search project files for text.',
   list_directory: 'List the files in a project directory.',
@@ -29,7 +30,7 @@ function zedSystemPrompt(content) {
   const instructions = instructionsStart >= 0 ? content.slice(instructionsStart) : '';
   const roots = Array.from(environment.matchAll(/^- `([^\n`]+)`$/gm), ([, path]) => path.split('/').pop());
   return [
-    'You are assisting in a Zed editor workspace. Use tools to read files.',
+    'You are assisting in a Zed editor workspace. Use the available project tools when needed.',
     roots.length ? `Project roots: ${roots.join(', ')}. Tool paths start with a project root name.` : '',
     instructions.trim(),
   ].filter(Boolean).join('\n\n');
