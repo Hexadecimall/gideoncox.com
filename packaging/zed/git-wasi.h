@@ -9,7 +9,8 @@ int git_wasi_history(git_repository *repo, const char *scope, const char *value,
 int git_wasi_search(git_repository *repo, const char *scope, const char *value, const char *mode, const char *query);
 int git_wasi_raw_commit(git_repository *repo, const char *revision);
 int git_wasi_commit_files(git_repository *repo, const char *revision, int include_shallow);
-int git_wasi_find_rename(char **source, git_repository *repo, git_tree *parent, git_tree *tree, const char *path);
+int git_wasi_find_file_source(char **source, git_repository *repo, git_tree *parent, git_tree *tree,
+    const char *path, const git_tree_entry *copy_target);
 
 int git_wasi_remotes_containing_head(git_repository *repo);
 int git_wasi_reset(git_repository *repo, const char *revision, git_reset_t mode);

@@ -557,6 +557,48 @@ test('the browser Git worker can reopen a repository and preserve its real Git i
   assert.deepEqual(commitIds(mergedFileHistory.results[1]), historyIds.toReversed());
   assert.equal(decoder.decode(mergedFileHistory.results[2]), sideRenameSha + '\0');
 
+  const exactCopy = 'exact copy.txt';
+  const editedCopy = 'edited copy.txt';
+  const copyHead = await run([
+    ...renameBase.metadata, [oldPath, encoder.encode(renameOriginal)],
+    [exactCopy, encoder.encode(renameOriginal)], [editedCopy, encoder.encode(moved)],
+  ], [
+    ['stage', exactCopy], ['stage', editedCopy], ['commit', ...identity, 'Copy the original notes twice'],
+  ]);
+  const copied = decoder.decode(copyHead.results[2]).slice(0, -1);
+  const [copyTree] = decoder.decode((await run(copyHead.metadata, [['read-commit', copied]])).results[0]).split('\n');
+  const copyMerge = looseCommit([afterRename, copied], 'Merge copies from the side branch', copyTree);
+  const mergedCopies = [...new Map([
+    ...renameHead.metadata, ...copyHead.metadata, copyMerge.object,
+    ['.git/refs/heads/main', encoder.encode(copyMerge.sha + '\n')],
+  ])];
+  for (const target of [exactCopy, editedCopy]) {
+    const history = await run(copyHead.metadata, [
+      ['history', 'path', target, 'date'], ['history', 'path', target, 'reverse'],
+      ['search-commits', 'path', target, 'literal', 'Before moving the file'],
+    ]);
+    assert.deepEqual(commitIds(history.results[0]), [copied, beforeRename]);
+    assert.deepEqual(commitIds(history.results[1]), [beforeRename, copied]);
+    assert.equal(decoder.decode(history.results[2]), beforeRename + '\0');
+    const merged = await run(mergedCopies, [['history', 'path', target, 'topo']]);
+    const ids = commitIds(merged.results[0]);
+    assert.ok(ids.includes(copied));
+    assert.equal(ids.at(-1), beforeRename);
+    assert.equal(ids.filter(id => id === beforeRename).length, 1);
+  }
+
+  const otherFiles = ['a', 'b', 'c', 'd'].map(name => [name, encoder.encode(`other file ${name}\n`)]);
+  const manySources = await run([...renameBase.metadata, ...otherFiles], [
+    ...otherFiles.map(([name]) => ['stage', name]), ['commit', ...identity, 'Add unrelated files'],
+  ]);
+  const limitedConfig = manySources.metadata.map(([path, bytes]) => [path, path === '.git/config'
+    ? encoder.encode(decoder.decode(bytes) + '\n[diff]\n\trenameLimit = 1\n') : bytes]);
+  const exactHead = await run([...limitedConfig, [exactCopy, encoder.encode(renameOriginal)]], [
+    ['stage', exactCopy], ['commit', ...identity, 'Copy notes with a limited similarity search'],
+  ]);
+  const beyondLimit = await run(exactHead.metadata, [['history', 'path', exactCopy, 'date']]);
+  assert.deepEqual(commitIds(beyondLimit.results[0]), [decoder.decode(exactHead.results[1]).slice(0, -1), beforeRename]);
+
   const shallowObject = `.git/objects/${beforeRename.slice(0,2)}/${beforeRename.slice(2)}`;
   const shallowRename = [
     ...renameHead.metadata.filter(([name])=>name!==shallowObject),

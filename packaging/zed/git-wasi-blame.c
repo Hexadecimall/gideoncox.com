@@ -71,7 +71,7 @@ static int previous_rename(git_repository *repo, const git_commit *commit, const
     char *source = NULL;
     int code = git_commit_tree(&tree, commit);
     if (code == 0)
-        code = git_wasi_find_rename(&source, repo, parent_tree, tree, path);
+        code = git_wasi_find_file_source(&source, repo, parent_tree, tree, path, NULL);
     if (source)
         previous_fields(commit, path, parent, source);
     else if (code == 0)

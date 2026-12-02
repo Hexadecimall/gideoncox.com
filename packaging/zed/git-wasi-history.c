@@ -115,7 +115,33 @@ static int file_entry(git_tree_entry **entry, git_tree *tree, const char *path)
     return code == GIT_ENOTFOUND ? 0 : code;
 }
 
-int git_wasi_find_rename(char **source, git_repository *repo, git_tree *parent, git_tree *tree, const char *path)
+static int skip_other_additions(const git_diff *diff, const git_diff_delta *delta,
+    const char *pathspec, void *payload)
+{
+    (void)diff;
+    (void)pathspec;
+    const char *target = payload;
+    return delta->status == GIT_DELTA_ADDED && strcmp(delta->new_file.path, target) != 0;
+}
+
+// An exact copy can be identified from tree entries alone, even beyond the similarity limit.
+static const char *unique_blob_source(git_diff *diff, const git_tree_entry *target)
+{
+    const char *source = NULL;
+    for (size_t i = 0; i < git_diff_num_deltas(diff); i++) {
+        const git_diff_file *old = &git_diff_get_delta(diff, i)->old_file;
+        if (!git_oid_equal(&old->id, git_tree_entry_id(target)) ||
+            (old->mode & 0170000) != (git_tree_entry_filemode(target) & 0170000))
+            continue;
+        if (source)
+            return NULL; // Let similarity detection resolve ambiguous sources.
+        source = old->path;
+    }
+    return source;
+}
+
+int git_wasi_find_file_source(char **source, git_repository *repo, git_tree *parent, git_tree *tree,
+    const char *path, const git_tree_entry *copy_target)
 {
     git_diff *diff = NULL;
     git_diff_options options;
@@ -123,26 +149,34 @@ int git_wasi_find_rename(char **source, git_repository *repo, git_tree *parent, 
     int code = git_diff_options_init(&options, GIT_DIFF_OPTIONS_VERSION);
     if (code == 0) {
         options.flags |= GIT_DIFF_SKIP_BINARY_CHECK;
+        if (copy_target) {
+            // Unchanged files can supply the original. Only this destination needs matching.
+            options.flags |= GIT_DIFF_INCLUDE_UNMODIFIED;
+            options.notify_cb = skip_other_additions;
+            options.payload = (void *)path;
+        }
         code = git_diff_tree_to_tree(&diff, repo, parent, tree, &options);
     }
-    if (code == 0)
+    const char *matched = code == 0 && copy_target ? unique_blob_source(diff, copy_target) : NULL;
+    if (code == 0 && !matched)
         code = git_diff_find_options_init(&similar, GIT_DIFF_FIND_OPTIONS_VERSION);
-    if (code == 0) {
+    if (code == 0 && !matched) {
         similar.flags = GIT_DIFF_FIND_RENAMES;
+        if (copy_target)
+            similar.flags |= GIT_DIFF_FIND_COPIES_FROM_UNMODIFIED | GIT_DIFF_FIND_REMOVE_UNMODIFIED;
         code = git_diff_find_similar(diff, &similar);
-    }
-    if (code == 0) {
-        for (size_t i = 0; i < git_diff_num_deltas(diff); i++) {
+        for (size_t i = 0; code == 0 && i < git_diff_num_deltas(diff); i++) {
             const git_diff_delta *delta = git_diff_get_delta(diff, i);
-            if (delta->status == GIT_DELTA_RENAMED && !strcmp(delta->new_file.path, path)) {
-                *source = strdup(delta->old_file.path);
-                if (!*source) {
-                    git_error_set_oom();
-                    code = -1;
-                }
+            if ((delta->status == GIT_DELTA_RENAMED || delta->status == GIT_DELTA_COPIED) &&
+                !strcmp(delta->new_file.path, path)) {
+                matched = delta->old_file.path;
                 break;
             }
         }
+    }
+    if (matched && !(*source = strdup(matched))) {
+        git_error_set_oom();
+        code = -1;
     }
     git_diff_free(diff);
     return code;
@@ -199,7 +233,7 @@ static int follow_parent(git_repository *repo, git_tree *tree, const git_oid *pa
     git_commit *parent = NULL;
     git_tree_entry *before = NULL;
     git_tree_entry *after = NULL;
-    char *rename_source = NULL;
+    char *source_path = NULL;
     int code = parent_id ? git_commit_lookup(&parent, repo, parent_id) : 0;
     if (code == 0 && parent)
         code = git_commit_tree(&parent_tree, parent);
@@ -213,11 +247,11 @@ static int follow_parent(git_repository *repo, git_tree *tree, const git_oid *pa
                 git_tree_entry_filemode(before) != git_tree_entry_filemode(after)
             : before || after;
         if (!before && after && parent_tree)
-            code = git_wasi_find_rename(&rename_source, repo, parent_tree, tree, path);
+            code = git_wasi_find_file_source(&source_path, repo, parent_tree, tree, path, git_tree_entry_type(after) == GIT_OBJECT_BLOB ? after : NULL);
     }
     if (code == 0 && parent_id)
-        code = schedule_path(pending, parent_id, rename_source ? rename_source : path);
-    free(rename_source);
+        code = schedule_path(pending, parent_id, source_path ? source_path : path);
+    free(source_path);
     git_tree_entry_free(before);
     git_tree_entry_free(after);
     git_tree_free(parent_tree);
