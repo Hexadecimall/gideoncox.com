@@ -11,7 +11,7 @@ import { SDK_ROOT } from '../editor/runtime/clangd/sdk-paths.js';
 import { BrowserClangd } from '../assets/js/zed/browser-clangd.js';
 import { LspFrames, lspFrame } from '../assets/js/zed/lsp-stream.js';
 import { installNativeHost } from '../assets/js/zed/native-host.js';
-import { projectBuildFlags } from '../editor/runtime/clangd/build-flags.js';
+import { ProjectFlagFiles, projectBuildFlags } from '../editor/runtime/clangd/build-flags.js';
 
 const compileTestModule = () => WebAssembly.compile(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
 
@@ -209,6 +209,33 @@ test('clangd uses browser build flags when the project has no Clang configuratio
   }
   assert.equal(projectBuildFlags(root, [[configPath, encode({ args: ['value'] })]]), undefined);
   assert.equal(projectBuildFlags(root, [[configPath, encode({ defines: 'DEBUG' })]]), undefined);
+});
+
+test('live browser flags respect real Clang configuration through edits and deletions', () => {
+  const root = '/home/web';
+  const config = root + '/.clangd';
+  const settings = root + '/.zed/browser-build.json';
+  const flags = new ProjectFlagFiles(root, []);
+  const disk = new Map();
+  const write = (path, bytes) => bytes === null ? disk.delete(path) : disk.set(path, bytes);
+  const sync = (path, text) => flags.mirror(path, text === null ? null : new TextEncoder().encode(text), write);
+  const contents = () => new TextDecoder().decode(disk.get(config));
+  assert.equal(sync(settings, '{"defines":["FIRST"]}'), true);
+  assert.match(contents(), /-DFIRST/);
+  assert.equal(sync(config, null), false);
+  assert.match(contents(), /-DFIRST/);
+  assert.equal(sync(settings, '{"defines":["FIRST"],"args":["run"]}'), false);
+  assert.equal(sync(config, 'CompileFlags: {Add: [-DNATIVE]}'), true);
+  assert.equal(sync(settings, '{"defines":["NEXT"]}'), false);
+  assert.equal(contents(), 'CompileFlags: {Add: [-DNATIVE]}');
+  assert.equal(sync(root + '/build/compile_commands.json', '[]'), false);
+  assert.equal(sync(config, null), false);
+  assert.equal(disk.has(config), false);
+  assert.equal(sync(root + '/build/compile_commands.json', null), true);
+  assert.match(contents(), /-DNEXT/);
+  assert.equal(sync(settings, '{'), true);
+  assert.equal(disk.has(config), false);
+  assert.equal(sync(settings, null), false);
 });
 
 test('clangd mirrors browser files and preserves ordinary stdio LSP', async context => {

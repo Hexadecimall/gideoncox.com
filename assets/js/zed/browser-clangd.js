@@ -30,7 +30,7 @@ async function compileClangd() {
 export class BrowserClangd extends BrowserLanguageServer {
   constructor(
     zed,
-    makeWorker = () => new Worker('/editor/runtime/clangd/worker.js?v=format-rules-1', { type: 'module' }),
+    makeWorker = () => new Worker('/editor/runtime/clangd/worker.js?v=live-flags-1', { type: 'module' }),
     compile = compileClangd,
   ) {
     let compiled;

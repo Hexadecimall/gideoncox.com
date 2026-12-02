@@ -26,9 +26,12 @@ visits can start clangd offline from that exact build. Each worker starts with
 144 MiB of shared memory for its own threads. Its heap can grow to 1 GiB. If
 the browser rejects that reservation, the worker tries smaller growth limits
 down to 192 MiB. It uses WASI headers for fallback analysis when the project
-has no compile database. When it starts, clangd
-also reads the browser build's language standards, macros, and include paths
-if the project has no Clang configuration of its own. A worker receives a project
+has no compile database. For projects without their own Clang configuration,
+clangd reads the browser build’s language standards, macros, and include paths.
+Zed watches these settings while the server runs. When the generated flags change, clangd reparses its open drafts
+after its five-second configuration cache expires.
+
+A worker receives a project
 snapshot of at most 16 MiB, with a 2 MiB limit per file. The editor checks file sizes before copying contents into the snapshot
 and stops walking a selected folder once the snapshot is full. It mirrors saved file
 changes during the session. Before formatting a document or selection, the
