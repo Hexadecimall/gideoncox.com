@@ -19,6 +19,22 @@ const encoder = new TextEncoder();
 const cwd = '/home/web/compiler-test';
 let job = 0;
 
+test('Clang terminal links preserve text and translate byte columns across split UTF-8 writes', async () => {
+  const { clangTerminal } = await import('../editor/runtime/compiler/clang-terminal.js');
+  const path = cwd + '/space #雪/foo.h';
+  const source = 'int value;\nint a = /*雪*/ bad;\n';
+  const bytes = [];
+  const stderr = clangTerminal({ write: chunk => bytes.push(...chunk) }, [[path, encoder.encode(source)]]);
+  const line = `In file included from ${path}:1:\n${path}:2:17: error: unknown name\n/sdk/file.h:2:3: note: external\n`;
+  for (const byte of encoder.encode(line)) stderr.write(Uint8Array.of(byte));
+  stderr.finish();
+  const actual = new TextDecoder().decode(Uint8Array.from(bytes));
+  assert.ok(actual.includes('/space%20%23%E9%9B%AA/foo.h:2:15\x1b\\'));
+  assert.equal(actual.replace(/\x1b\]8;;[^\x1b]*\x1b\\/g, ''), line);
+  assert.ok(actual.includes('/space%20%23%E9%9B%AA/foo.h:1:1\x1b\\'));
+  assert.equal(actual.split('file://').length, 3);
+});
+
 test('Clang can append and patch a seekable object without copying its prefix on each write', () => {
   const output = new ObjectOutput();
   let copied = 0;
@@ -210,7 +226,9 @@ int main(int argc, char **argv) {
   } });
   assert.equal(broken.code, 1);
   assert.equal(broken.ranProgram, undefined);
-  assert.match(broken.output, /broken\.c:1:25: error: use of undeclared identifier 'missing_name'/);
+  const source = cwd + '/broken.c:1:25';
+  assert.ok(broken.output.includes(`\x1b]8;;file://${source}\x1b\\${source}\x1b]8;;\x1b\\: error:`), broken.output);
+  assert.match(broken.output, /use of undeclared identifier 'missing_name'/);
 
   const zig = await run({ command: 'browser-zig', script: 'main.zig', files: {
     '.zed/browser-build.json': JSON.stringify({ args: ['Zig 42\n'] }),

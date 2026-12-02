@@ -1,6 +1,7 @@
 import { ConsoleStdout, Directory, File, OpenFile, PreopenDirectory, wasi as errno } from '../rust/wasi/index.js';
 import WASI from '../rust/wasi/wasi.js?v=utf8-argv-1';
 import { TerminalOutput, TerminalStdin, mountArchive, writeFile } from '../terminal-wasi.js?v=archive-mount-1';
+import { clangTerminal } from './clang-terminal.js';
 import { ClangObjectCache } from './clang-cache.js?v=linked-wasi-1';
 import { compilerManifest } from './manifest.js';
 import { ObjectOutput } from './object-output.js';
@@ -206,6 +207,7 @@ async function linkClangProject(job, plan, usesCpp, output, cache) {
   }
 
   cache?.observe(root.dir);
+  const diagnostics = clangTerminal(output, job.files);
   const objects = [];
   for (const source of sources) {
     const cpp = !source.endsWith('.c');
@@ -236,8 +238,8 @@ async function linkClangProject(job, plan, usesCpp, output, cache) {
       print(output, `Compiling ${name}`);
       const before = output.total;
       const objectOutput = new ObjectOutput();
-      const status = await runTool(clang, ['clang', ...flags, source, '-o', '-'], [root], output,
-        undefined, objectOutput, [], cache);
+      const status = await runTool(clang, ['clang', ...flags, source, '-o', '-'], [root], diagnostics,
+        undefined, objectOutput, [], cache).finally(diagnostics.finish);
       if (status) return { code: status };
       bytes = objectOutput.file.data;
       // Recompile sources with diagnostics so warnings are visible on every build.

@@ -2,7 +2,9 @@
 
 Open a C, C++, Zig, or Rust source file. In the status bar, open **Run and Build** and
 select **Build and Run WebAssembly**. Output, compiler errors, and exit status
-appear in Zed's task terminal. Ctrl-C stops the task and Ctrl-D closes stdin.
+appear in Zed's task terminal. Ctrl-click an underlined C or C++ source location
+to open the reported line and column, including locations in project headers.
+Ctrl-C stops the task and Ctrl-D closes stdin.
 The menu continues to target the active editor while the task terminal is focused.
 
 Clang and LLD default to C17 and C++20 with the WASI SDK standard libraries. The
