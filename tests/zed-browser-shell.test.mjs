@@ -255,5 +255,21 @@ test('Browser Ark runs CPython scripts, modules, commands and the interactive pr
   assert.match(await readThrough('>>> '), /\r\n42\r\n/);
   shell.write(id, Uint8Array.of(4));
   assert.match(await readThrough('\x1b[32mark:~/project/run $ '), /Exit code: 0/);
+  async function runProjectTask(source) {
+    const id = await shell.open({ cwd, command: 'browser-ark-task', args: ['-i', '-c', source],
+      env: { SAMPLE: 'task value' }, columns: 80 });
+    let output = '';
+    for (;;) {
+      const result = await shell.read(id);
+      output += decode.decode(result.data);
+      if (result.ended) return { output, code: result.exitCode };
+    }
+  }
+  const builtin = await runProjectTask('echo "$SAMPLE"; pwd; exit 17');
+  assert.deepEqual(builtin, { output: 'task value\r\n' + cwd + '\r\n', code: 17 });
+  const delegated = await runProjectTask(`python3 -c 'import os, sys; print(os.environ["SAMPLE"]); sys.exit(7)'`);
+  assert.match(delegated.output, /task value/);
+  assert.equal(delegated.code, 7);
+  assert.equal((await runProjectTask('echo "unfinished')).code, 2);
   assert.equal(browser.sessions.size, 0);
 });

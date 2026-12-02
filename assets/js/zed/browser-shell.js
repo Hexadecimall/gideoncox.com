@@ -2,7 +2,7 @@ import { LineBuffer } from '../terminal/line-buffer.js';
 import { joinBytes } from './lsp-stream.js';
 import { isBrowserProject } from './paths.js';
 
-const WORKER = '/editor/runtime/ark/worker.js?v=cargo-info-1';
+const WORKER = '/editor/runtime/ark/worker.js?v=project-task-1';
 const SESSION_PREFIX = 'browser-shell:';
 const LINE_LIMIT = 16_384;
 const encoder = new TextEncoder();
@@ -68,9 +68,16 @@ class BrowserShellProcess {
     });
   }
 
-  async start() {
-    const { cwd, warning } = await this.request('init', { mount: this.mount });
+  async start({ command, args, env, cwd: requestedDirectory }) {
+    this.oneShot = command === 'browser-ark-task';
+    if (this.oneShot && (!this.mount || this.mount.cwd !== requestedDirectory || args?.length !== 3 || args[0] !== '-i' || args[1] !== '-c'
+      || typeof args[2] !== 'string')) throw new Error('Invalid browser shell task.');
+    const { cwd, warning } = await this.request('init', { mount: this.mount, env });
     this.cwd = cwd;
+    if (this.oneShot) {
+      this.execute(args[2]).catch(error => this.fail(error.message));
+      return;
+    }
     this.append('\x1b]2;Browser Ark\x07\x1b[?2004h');
     if (this.project && !this.mount) this.append('Project files require browser isolation.\r\n');
     if (warning) this.append(lineEndings(warning + '\n'));
@@ -116,7 +123,7 @@ class BrowserShellProcess {
   }
 
   render() {
-    if (!this.cwd || this.running || this.exitCode !== null) return;
+    if (this.oneShot || !this.cwd || this.running || this.exitCode !== null) return;
     const width = Math.max(12, this.size.columns || 80);
     const maxPrompt = Math.max(8, Math.floor(width / 3));
     let prefix = this.prompt();
@@ -138,13 +145,21 @@ class BrowserShellProcess {
     const source = this.continuation + this.line.text;
     this.append(clearLine + lineEndings(this.prompt() + this.line.text + '\n'));
     this.line.replace('');
-    if (!source.trim()) return;
+    if (source.trim()) await this.execute(source);
+  }
+
+  async execute(source) {
     this.running = true;
     if (this.interrupt) Atomics.store(this.interrupt, 0, 0);
     try {
       const result = await this.request('run', {
         source, interrupt: this.interrupt?.buffer, browserTasks: Boolean(this.browser && this.mount),
       });
+      if (this.oneShot && result.incomplete) {
+        this.append('Incomplete shell command.\r\n');
+        this.finish(2);
+        return;
+      }
       if (result.incomplete && !this.cancelled) {
         this.continuation = source + '\n';
         return;
@@ -179,7 +194,7 @@ class BrowserShellProcess {
       const last = result.err || result.out;
       if (last && !last.endsWith('\n')) this.append('\r\n');
       if (result.warning) this.append(lineEndings(result.warning + '\n'));
-      if (result.exited) this.finish(result.code);
+      if (this.oneShot || result.exited) this.finish(result.code);
     } finally {
       this.running = false;
       this.cancelled = false;
@@ -187,26 +202,26 @@ class BrowserShellProcess {
     }
   }
 
-  async openCargo({ action, programArgs }) {
+  async openCargo({ action, programArgs, environment }) {
     const { root } = this.mount;
     const { selectCargoManifest, CargoManifestError } = await import('../../../editor/runtime/compiler/cargo-dependencies.js?v=cargo-config-1');
     const selected = action === 'info' ? { programArgs } : selectCargoManifest(action, programArgs, root, this.cwd);
     if (selected.script) {
       const [kind] = await this.project.fs(root, 'metadata', [selected.script]);
       if (kind !== 'f') throw new CargoManifestError(`Cargo manifest does not exist: ${selected.script}`);
-      return this.browser.openCargo({ root, cwd: this.cwd, action, ...selected });
+      return this.browser.openCargo({ root, cwd: this.cwd, action, environment, ...selected });
     }
     let directory = this.cwd;
     while (directory === root || directory.startsWith(root + '/')) {
       const script = directory + '/Cargo.toml';
       const [kind] = await this.project.fs(root, 'metadata', [script]);
       if (kind === 'f') {
-        return this.browser.openCargo({ root, cwd: this.cwd, script, action, programArgs });
+        return this.browser.openCargo({ root, cwd: this.cwd, script, action, programArgs, environment });
       }
       if (directory === root) break;
       directory = directory.slice(0, directory.lastIndexOf('/'));
     }
-    if (action === 'info') return this.browser.openCargo({ root, cwd: this.cwd, action, programArgs });
+    if (action === 'info') return this.browser.openCargo({ root, cwd: this.cwd, action, programArgs, environment });
     throw new CargoManifestError('Could not find Cargo.toml in this directory or its parents.');
   }
 
@@ -239,7 +254,10 @@ class BrowserShellProcess {
       if (id) await this.browser.close(id);
       this.task = undefined;
     }
-    if (this.exitCode === null) await this.request('status', { code });
+    if (this.exitCode === null) {
+      if (this.oneShot) this.finish(code);
+      else await this.request('status', { code });
+    }
   }
 
   async complete() {
@@ -316,6 +334,7 @@ class BrowserShellProcess {
     if (this.task) return this.browser.write(this.task, bytes);
     const text = this.decoder.decode(bytes, { stream: true });
     if (text === '\x03') return this.cancel();
+    if (this.oneShot) return;
     const epoch = this.inputEpoch;
     this.input = this.input.then(async () => {
       for (const [key] of text.matchAll(/\x1b(?:\[[0-?]*[ -/]*[@-~]|O.)?|[^\x00-\x1f\x7f]+|[\s\S]/gu)) {
@@ -339,7 +358,7 @@ export class BrowserShellBridge {
   }
 
   static accepts({ command, cwd }) {
-    if (command) return command === 'browser-ark';
+    if (command) return command === 'browser-ark' || command === 'browser-ark-task';
     return !cwd || isBrowserProject(cwd) || Boolean(globalThis.zedLocalFolders?.rootFor(cwd));
   }
 
@@ -350,7 +369,7 @@ export class BrowserShellBridge {
     const mount = typeof SharedArrayBuffer === 'function' ? this.project?.mount(options.cwd) : undefined;
     const process = new BrowserShellProcess(this.makeWorker(), options, this.project, mount, this.browser);
     this.sessions.set(id, process);
-    try { await process.start(); }
+    try { await process.start(options); }
     catch (error) { this.close(id); throw error; }
     return id;
   }

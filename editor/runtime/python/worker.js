@@ -2,7 +2,7 @@ import { WASI, PreopenDirectory, ConsoleStdout } from '../rust/wasi/index.js';
 import { TerminalOutput, TerminalStdin, writeFile } from '../terminal-wasi.js?v=python-cli-1';
 import { loadVersionedBytes, loadVersionedModule } from '../compiler/assets.js?v=python-cli-1';
 
-async function run({ cwd, script, scriptArgument = script, files, stdin, programArgs = [], pythonArgv }, output) {
+async function run({ cwd, script, scriptArgument = script, files, stdin, programArgs = [], pythonArgv, environment }, output) {
   const [module, stdlib] = await Promise.all([
     loadVersionedModule(new URL('./python.wasm.gz?v=3.14.10-cli-1', import.meta.url)),
     loadVersionedBytes(new URL('./python314.zip.gz?v=3.14.10', import.meta.url)),
@@ -17,8 +17,9 @@ async function run({ cwd, script, scriptArgument = script, files, stdin, program
 
   const tty = new ConsoleStdout(bytes => output.write(bytes));
   const args = pythonArgv ?? ['python3', scriptArgument, ...programArgs];
-  const environment = ['PYTHONUNBUFFERED=1', 'PYTHONDONTWRITEBYTECODE=1', 'PYTHON_BASIC_REPL=1', 'PWD=' + cwd];
-  const wasi = new WASI(args, environment, [
+  const variables = { PYTHONUNBUFFERED: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHON_BASIC_REPL: '1',
+    ...environment, PWD: cwd };
+  const wasi = new WASI(args, Object.entries(variables).map(([name, value]) => name + '=' + value), [
     new TerminalStdin(stdin, output), tty, tty, root,
   ], { debug: false });
   const instance = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi.wasiImport });

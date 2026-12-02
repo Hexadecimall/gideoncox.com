@@ -130,7 +130,7 @@ test('a linked WASI program tracks every translation unit and skips volatile bui
   }
 });
 
-async function run({ command = 'browser-cc', target = 'wasi', script, files, programArgs, cargoDirectory, registry, prepare = false,
+async function run({ command = 'browser-cc', target = 'wasi', script, files, programArgs, cargoDirectory, environment, registry, prepare = false,
   binary, scriptArgument, workingDirectory = cwd }) {
   const handler = new EventTarget();
   handler.close = () => {};
@@ -181,7 +181,7 @@ async function run({ command = 'browser-cc', target = 'wasi', script, files, pro
   await import(`${worker.href}?run=${++job}`);
   if (prepare) handler.dispatchEvent(new MessageEvent('message', { data: { type: 'prepare-clang', target } }));
   handler.dispatchEvent(new MessageEvent('message', { data: {
-    root: cwd, cwd: workingDirectory, command, target, script: script === undefined ? undefined : `${cwd}/${script}`, programArgs, cargoDirectory, binary, scriptArgument,
+    root: cwd, cwd: workingDirectory, command, target, script: script === undefined ? undefined : `${cwd}/${script}`, programArgs, cargoDirectory, environment, binary, scriptArgument,
     files: Object.entries(files).map(([name, contents]) => [
       `${cwd}/${name}`, typeof contents === 'string' ? encoder.encode(contents) : contents,
     ]),
@@ -694,11 +694,13 @@ test('Cargo runs example targets and respects virtual workspace defaults', async
   assert.equal(missingLock.ranProgram, undefined);
   assert.equal(missingLock.lockfile, undefined);
   assert.equal(missingLock.fetched.has('rustc.wasm.gz'), false);
-  const selected = await run({ ...terminal, files: { ...files, 'Cargo.lock': example.lockfile.bytes },
+  const selected = await run({ ...terminal, environment: { BUILD_LABEL: 'sample task' }, files: { ...files,
+    'app/samples/demo.rs': 'fn main() { println!("example 42 {} {} {}", std::env::args().nth(1).unwrap(), env!("BUILD_LABEL"), std::env::var("BUILD_LABEL").unwrap()); std::process::exit(7); }',
+    'Cargo.lock': example.lockfile.bytes },
     programArgs: ['--locked', '-p', 'app', '--example', 'demo', '--', 'two words'] });
   assert.equal(selected.code, 7, selected.output);
   assert.equal(selected.ranProgram, true);
-  assert.match(selected.output, /example 42 two words/);
+  assert.match(selected.output, /example 42 two words sample task sample task/);
   assert.doesNotMatch(selected.output, /never executed/);
   assert.ok(selected.buildOutput);
   const workspace = await run({ command: 'browser-rust', script: 'Cargo.toml', files });

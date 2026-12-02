@@ -420,7 +420,7 @@ export async function checkRustFile(directory, source, output) {
   return { code: result.code, diagnostics };
 }
 
-export async function compileCargo(directory, manifest, source, output, { clippy = false, clippyArgs, buildOnly = false, checkOnly = false, buildArgs = [], workingDirectory = '', treeArgs, registryCommand, dependencyEdit, task, onLockfile, recordCompilerQuery } = {}) {
+export async function compileCargo(directory, manifest, source, output, { clippy = false, clippyArgs, buildOnly = false, checkOnly = false, buildArgs = [], workingDirectory = '', treeArgs, registryCommand, dependencyEdit, task, onLockfile, recordCompilerQuery, environment } = {}) {
   const terminalClippy = clippyArgs && clippyArguments(clippyArgs);
   if (terminalClippy?.options.includes('--help')) {
     output.write(ENCODER.encode('Usage: cargo clippy [Cargo options] [-- lint flags]\n'
@@ -464,6 +464,10 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     if (!(current instanceof Directory)) throw new Error('Cargo working directory is not a directory.');
     hasConfig ||= current.contents.has('.cargo');
   }
+  // Keep the mounted toolchain paths and limits for the Cargo process.
+  const inherited = Object.entries(environment ?? {}).filter(([name]) =>
+    !CARGO_ENV.some(entry => entry.startsWith(name + '=')) && name !== 'ZED_CARGO_OFFLINE_REGISTRY')
+    .map(([name, value]) => name + '=' + value);
   const cwd = (queryRoot ?? PROJECT) + (workingDirectory ? '/' + workingDirectory : '');
   const registry = new CargoRegistry();
   const analysis = new CargoAnalysis();
@@ -506,7 +510,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
       request.args.push('--extern', 'test=/sysroot/libtest.rlib', '-Cpanic=abort', '-Zpanic-abort-tests');
     }
     analysis.record(request);
-    const result = await runCompiler(compiler.wasmModule, root, request, loadHostLibraries, command);
+    const result = await runCompiler(compiler.wasmModule, root, { ...request, env: [...inherited, ...request.env] }, loadHostLibraries, command);
     collectDiagnostics(result.stderr, request.cwd || PROJECT, diagnostics);
     if (query && result.code === 0 && recordCompilerQuery) {
       recordCompilerQuery({
@@ -523,12 +527,12 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     mount('/', root, offline?.prepare)];
   const cargoCommand = task?.command ?? registryCommand?.name ?? dependencyEdit?.action ?? (treeArgs ? 'tree' : 'build');
   const network = cargoNetworkOptions(cargoCommand, task?.args ?? registryCommand?.args ?? dependencyEdit?.args ?? treeArgs ?? options);
-  if (!network.offline && (hasConfig || network.config.length)) {
+  if (!network.offline && (hasConfig || network.config.length || environment?.CARGO_NET_OFFLINE !== undefined)) {
     // Ask the bundled Cargo for the merged value, including project and command-line overrides.
     const value = capture();
     const status = await runRustTool({
       wasmModule: cargoModule, args: [CARGO, '-Zunstable-options', '-C', cwd, 'config', 'get',
-        'net.offline', '--format=json-value', ...network.config], env: CARGO_ENV, directories: mounts(),
+        'net.offline', '--format=json-value', ...network.config], env: [...CARGO_ENV, ...inherited], directories: mounts(),
       stdout: value.write, stderr: () => {}, spawn: () => failure('Unexpected Cargo config subprocess.'),
     });
     network.offline = status === 0 && DECODER.decode(value.take()).trim() === 'true';
@@ -547,7 +551,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     const code = await runRustTool({
       wasmModule: cargoModule, args: [CARGO, '-Zunstable-options', '-C', cwd, subcommand,
         ...(path && subcommand !== 'info' ? ['--manifest-path', path] : []), ...args],
-      env: [...CARGO_ENV, ...(task ? [`CARGO_TARGET_WASM32_WASIP1_RUNNER=${WASI_RUNNER}`] : []),
+      env: [...CARGO_ENV, ...inherited, ...(task ? [`CARGO_TARGET_WASM32_WASIP1_RUNNER=${WASI_RUNNER}`] : []),
         ...(offline ? ['ZED_CARGO_OFFLINE_REGISTRY=/browser-registry'] : [])],
       directories: mounts(),
       stdout: writeStdout ?? stdout.write,
@@ -556,6 +560,8 @@ export async function compileCargo(directory, manifest, source, output, { clippy
         try {
           if (request.kind === 'registry') return await registry.begin(request);
           if (request.kind === 'registry-chunk') return registry.chunk(request);
+          if (request.program === RUSTC) return await compilerReply(request);
+          request.env = [...inherited, ...request.env];
           if (task && request.program === WASI_RUNNER) {
             const [program, ...args] = request.args;
             // Cargo run may spell its artifact relative to the WASI process root.
@@ -575,7 +581,6 @@ export async function compileCargo(directory, manifest, source, output, { clippy
             const code = await task.execute(binary, binaryPath, args, mounts, request.env);
             return { code, stdout: [], stderr: [] };
           }
-          if (request.program === RUSTC) return await compilerReply(request);
           return await runBuildScript(root, request);
         }
         catch (error) { return failure(error.message); }

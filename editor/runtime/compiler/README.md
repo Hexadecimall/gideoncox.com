@@ -7,6 +7,23 @@ to open the reported line and column, including locations in project headers.
 Ctrl-C stops the task and Ctrl-D closes stdin.
 The menu continues to target the active editor while the task terminal is focused.
 
+### Project tasks
+
+Define repeatable commands in `.zed/tasks.json` and open **task: spawn** from
+the command palette. **task: rerun** repeats the last task. Browser workspaces
+use Ark for the default shell. The task runs in its configured working directory
+with its task environment, and Zed displays the command's exit status. A task
+can invoke a browser tool such as `python3` or `cargo` as a standalone command.
+This task runs Python’s unit tests.
+
+```json
+[
+  { "label": "Run unit tests", "command": "python3", "args": ["-m", "unittest"] }
+]
+```
+
+### C and C++ builds
+
 Clang and LLD default to C17 and C++20 with the WASI SDK standard libraries. The
 default build links source files from the active project, skipping conventional
 output, vendor, and test directories. For projects with multiple entry points

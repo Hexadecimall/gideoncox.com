@@ -5,12 +5,12 @@ import { MAX_PROJECT, isLanguageProject, projectFiles, readProjectFile } from '.
 import { joinBytes } from './lsp-stream.js';
 
 const PROGRAMS = new Map([
-  ['browser-python', { label: 'Python', worker: '/editor/runtime/python/worker.js?v=python-cli-1', targets: ['python'] }],
-  ['browser-wasi', { label: 'WebAssembly', worker: '/editor/runtime/compiler/worker.js?v=execute-wasi-1', targets: ['wasi-command'] }],
+  ['browser-python', { label: 'Python', worker: '/editor/runtime/python/worker.js?v=project-task-1', targets: ['python'] }],
+  ['browser-wasi', { label: 'WebAssembly', worker: '/editor/runtime/compiler/worker.js?v=project-task-1', targets: ['wasi-command'] }],
   ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=clang-source-links-1',
     targets: CLANG_TARGETS }],
   ['browser-zig', { label: 'Zig', worker: '/editor/runtime/compiler/worker.js?v=6', targets: ['wasi'] }],
-  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-info-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test', 'cargo-bench'] }],
+  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=project-task-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test', 'cargo-bench'] }],
 ]);
 const SESSION_PREFIX = 'browser-run:';
 const MAX_FILE = 2 * 1024 * 1024;
@@ -221,7 +221,7 @@ export class BrowserRunBridge {
   accepts(options) { return PROGRAMS.has(options.command); }
   owns(id) { return id.startsWith(SESSION_PREFIX); }
 
-  async openProjectProgram(command, { root, cwd, script, scriptArgument, programArgs, pythonArgv }) {
+  async openProjectProgram(command, { root, cwd, script, scriptArgument, programArgs, pythonArgv, environment }) {
     const program = PROGRAMS.get(command);
     if (!isLanguageProject(root) || (cwd !== root && !projectPath(cwd, root))) {
       throw new Error('Choose a directory inside the open browser project.');
@@ -240,18 +240,18 @@ export class BrowserRunBridge {
     // CPython reports missing operands with its own diagnostic and exit code.
     return this.start({
       root, cwd, script: source ? script : undefined, scriptArgument, source, command,
-      target: program.targets[0], programArgs, pythonArgv,
+      target: program.targets[0], programArgs, pythonArgv, environment,
     });
   }
 
-  async openCargo({ root, cwd, script, action, programArgs }) {
+  async openCargo({ root, cwd, script, action, programArgs, environment }) {
     const targets = { build: 'cargo-build', check: 'cargo-check', tree: 'cargo-tree', info: 'cargo-info', metadata: 'cargo-metadata', fetch: 'cargo-fetch', update: 'cargo-update',
       'locate-project': 'cargo-locate-project', pkgid: 'cargo-pkgid',
       'generate-lockfile': 'cargo-generate-lockfile', run: 'cargo-run', test: 'cargo-test', bench: 'cargo-bench', clippy: 'clippy', add: 'cargo-add', remove: 'cargo-remove' };
     const source = script === undefined ? undefined : await readProjectFile(this.zed, script);
     return this.start({
       root, cwd: root, script, source, command: 'browser-rust', target: targets[action],
-      programArgs, cargoDirectory: cwd,
+      programArgs, cargoDirectory: cwd, environment,
     });
   }
 
@@ -298,7 +298,7 @@ export class BrowserRunBridge {
     });
   }
 
-  async start({ root, cwd, script, scriptArgument, source, command, target, programArgs, cargoDirectory, pythonArgv }) {
+  async start({ root, cwd, script, scriptArgument, source, command, target, programArgs, cargoDirectory, pythonArgv, environment }) {
     if ((pythonArgv ?? programArgs)?.some(arg => typeof arg !== 'string' || arg.includes('\0'))) {
       throw new Error('Program arguments must be strings without NUL characters.');
     }
@@ -371,7 +371,7 @@ export class BrowserRunBridge {
         ? await projectFiles(this.zed, root, path => path !== script, running)
         : await readProject(this.zed, { cwd: root, script, source, command, target }, running);
       if (running()) process.worker.postMessage({
-        cwd, script, scriptArgument, files, command, target, programArgs, pythonArgv, cargoDirectory, stdin: process.stdin.buffer,
+        cwd, script, scriptArgument, files, command, target, programArgs, pythonArgv, environment, cargoDirectory, stdin: process.stdin.buffer,
         reusableClang, root, binary: executeWasi ? source : undefined,
       }, executeWasi ? [source.buffer] : []);
     };

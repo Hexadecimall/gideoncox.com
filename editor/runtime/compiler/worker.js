@@ -111,7 +111,7 @@ async function executeWasi(job, output) {
   }
   const mounts = () => [new PreopenDirectory('.', directory.contents), new PreopenDirectory(job.root, project.dir.contents)];
   return runProgram(job.binary, job.scriptArgument, job.programArgs ?? [], project, output, job.stdin, mounts,
-    ['PWD=' + job.cwd]);
+    Object.entries({ ...job.environment, PWD: job.cwd }).map(([name, value]) => name + '=' + value));
 }
 
 function readSettings({ cwd, files, programArgs }) {
@@ -303,7 +303,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = job.target === 'cargo-info' && !job.script ? undefined : relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-info-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=project-task-1');
   const manifest = source && findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -316,7 +316,7 @@ async function rustBuild(job, settings, output) {
     const workingDirectory = job.cargoDirectory
       ? (job.cargoDirectory === job.cwd ? '' : relative(job.cwd, job.cargoDirectory))
       : (manifest ?? '').split('/').slice(0, -1).join('/');
-    const result = await compileCargo(project.dir, manifest, source, output, { ...options, workingDirectory, onLockfile });
+    const result = await compileCargo(project.dir, manifest, source, output, { ...options, workingDirectory, onLockfile, environment: job.environment });
     if (result.buildOutput) {
       try {
         const { saveRegistry } = await import('../rust/registry-cache.js?v=registry-output-1');

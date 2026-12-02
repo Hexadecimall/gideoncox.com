@@ -73,7 +73,10 @@ async function initialize(mount) {
 }
 
 async function handle(message) {
-  if (message.type === 'init' && !shell) await initialize(message.mount);
+  if (message.type === 'init' && !shell) {
+    await initialize(message.mount);
+    if (message.mount && message.env) shell.env = { ...shell.env, ...message.env };
+  }
   if (!shell) throw new Error('The terminal has not started.');
   // Browser locks keep another tab from saving a stale copy of the workspace.
   const transaction = async () => {
@@ -91,6 +94,8 @@ async function handle(message) {
       try {
         const interrupt = message.interrupt && new Int32Array(message.interrupt);
         value = shell.run(message.source, interrupt, localProject && message.browserTasks);
+        const child = value.python ?? value.wasi ?? value.cargo;
+        if (child) child.environment = { ...shell.env };
         if (value.cargo && ['new', 'init'].includes(value.cargo.action)) {
           const { createCargoPackage } = await import('../../../editor/runtime/compiler/cargo-package.js?v=cargo-config-1');
           const interrupted = () => Boolean(interrupt && Atomics.load(interrupt, 0));

@@ -1,4 +1,4 @@
-import { BrowserShellBridge } from './browser-shell.js?v=cargo-info-1';
+import { BrowserShellBridge } from './browser-shell.js?v=project-task-1';
 import { BrowserTerminalProject } from './terminal-project.js?v=cargo-create-1';
 
 const ENDPOINT = 'http://127.0.0.1:8770';
