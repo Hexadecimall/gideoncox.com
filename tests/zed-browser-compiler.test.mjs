@@ -985,6 +985,16 @@ test('cargo metadata resolves workspace targets and dependency IDs with editor p
     assert.equal(result.code, 0, result.output);
     return JSON.parse(result.output.split(/\r?\n/).find(line => line.startsWith('{')));
   };
+  const workspaceQuery = (name, ...args) => run({
+    ...job, target: 'cargo-' + name, cargoDirectory: cwd + '/demo/app/src', programArgs: args,
+  });
+  const located = await workspaceQuery('locate-project');
+  assert.equal(unpack(located).root, cwd + '/demo/app/Cargo.toml');
+  assert.equal(located.fetched.has('rustc.wasm.gz'), false);
+  const root = await workspaceQuery('locate-project', '--workspace', '--message-format=plain');
+  assert.equal(root.code, 0, root.output);
+  assert.equal(root.output.trim(), cwd + '/demo/Cargo.toml');
+  assert.equal((await workspaceQuery('pkgid', 'widget')).code, 101);
   const shallow = await query('--no-deps');
   assert.equal(unpack(shallow).resolve, null);
   assert.equal(shallow.lockfile, undefined);
@@ -1000,6 +1010,11 @@ test('cargo metadata resolves workspace targets and dependency IDs with editor p
   assert.ok(graph.resolve.nodes.some(node => node.deps.some(dep => dep.pkg === widget.id)));
   assert.equal(full.lockfile.path, 'demo/Cargo.lock');
   files['demo/Cargo.lock'] = full.lockfile.bytes;
+  const packageId = await workspaceQuery('pkgid', '-p', 'widget');
+  assert.equal(packageId.code, 0, packageId.output);
+  assert.equal(packageId.output.trim(), widget.id);
+  assert.equal(packageId.lockfile, undefined);
+  assert.equal((await workspaceQuery('pkgid', 'missing')).code, 101);
   unpack(await query('--locked'));
   assert.equal((await query('--unknown-option')).code, 1);
 });

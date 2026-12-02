@@ -429,9 +429,10 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   writeFile(root, CARGO, [], true);
   writeFile(root, RUSTC, [], true);
   // Cargo emits package IDs and target paths directly from its filesystem.
-  // Mount the user's project under its Zed path for the public metadata query.
-  const metadataRoot = registryCommand?.name === 'metadata' ? registryCommand.root : undefined;
-  const path = `${metadataRoot ?? PROJECT}/${manifest}`;
+  // Commands that print paths or package IDs need the same mount path as Zed.
+  const queryRoot = ['metadata', 'locate-project', 'pkgid'].includes(registryCommand?.name)
+    ? registryCommand.root : undefined;
+  const path = `${queryRoot ?? PROJECT}/${manifest}`;
   // A snapshot contains files, so the terminal may be in an otherwise empty directory.
   let current = directory;
   let hasConfig = current.contents.has('.cargo');
@@ -442,7 +443,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     if (!(current instanceof Directory)) throw new Error('Cargo working directory is not a directory.');
     hasConfig ||= current.contents.has('.cargo');
   }
-  const cwd = (metadataRoot ?? PROJECT) + (workingDirectory ? '/' + workingDirectory : '');
+  const cwd = (queryRoot ?? PROJECT) + (workingDirectory ? '/' + workingDirectory : '');
   const registry = new CargoRegistry();
   const analysis = new CargoAnalysis();
   const diagnostics = [];
@@ -497,7 +498,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   }
 
   let offline;
-  const mounts = () => [mount('.', current), ...(metadataRoot ? [mount(metadataRoot, directory)] : []),
+  const mounts = () => [mount('.', current), ...(queryRoot ? [mount(queryRoot, directory)] : []),
     mount('/', root, offline?.prepare)];
   const cargoCommand = task?.command ?? registryCommand?.name ?? dependencyEdit?.action ?? (treeArgs ? 'tree' : 'build');
   const network = cargoNetworkOptions(cargoCommand, task?.args ?? registryCommand?.args ?? dependencyEdit?.args ?? treeArgs ?? options);
@@ -564,14 +565,14 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     const subcommand = task?.command ?? registryCommand?.name ?? (treeArgs ? 'tree' : checkOnly ? 'check' : 'build');
     return cargo([subcommand, '--help'], bytes => output.write(bytes));
   }
-  if (metadataRoot) {
+  if (queryRoot) {
     // Stream the graph directly. Registry workspaces can produce several megabytes of JSON.
-    const result = await cargo(['metadata', ...registryCommand.args], bytes => output.write(bytes));
-    if (!result.code && !registryCommand.args.includes('--no-deps')) {
+    const result = await cargo([registryCommand.name, ...registryCommand.args], bytes => output.write(bytes));
+    if (registryCommand.name === 'metadata' && !result.code && !registryCommand.args.includes('--no-deps')) {
       const location = await cargo(['locate-project', '--workspace', '--message-format', 'plain']);
       const workspaceManifest = DECODER.decode(location.stdout).trim();
-      if (!location.code && workspaceManifest.startsWith(metadataRoot + '/') && workspaceManifest.endsWith('/Cargo.toml')) {
-        const workspace = workspaceManifest.slice(metadataRoot.length + 1, -'Cargo.toml'.length);
+      if (!location.code && workspaceManifest.startsWith(queryRoot + '/') && workspaceManifest.endsWith('/Cargo.toml')) {
+        const workspace = workspaceManifest.slice(queryRoot.length + 1, -'Cargo.toml'.length);
         const lock = workspace + 'Cargo.lock';
         const bytes = lookup(directory, lock)?.data;
         if (bytes) onLockfile?.(lock, bytes);

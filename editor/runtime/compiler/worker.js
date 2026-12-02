@@ -284,7 +284,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=vendor-links-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-query-1');
   const manifest = findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -320,7 +320,7 @@ async function rustBuild(job, settings, output) {
     });
     return { code };
   }
-  if (['cargo-tree', 'cargo-metadata', 'cargo-fetch', 'cargo-update', 'cargo-generate-lockfile'].includes(job.target)) {
+  if (['cargo-tree', 'cargo-metadata', 'cargo-locate-project', 'cargo-pkgid', 'cargo-fetch', 'cargo-update', 'cargo-generate-lockfile'].includes(job.target)) {
     if (!manifest) throw new Error('No Cargo.toml in this file’s project.');
     const args = job.programArgs ?? [];
     return buildCargo(job.target === 'cargo-tree' ? { treeArgs: args } : { registryCommand: { name: job.target.slice('cargo-'.length), args, root: job.cwd } });
