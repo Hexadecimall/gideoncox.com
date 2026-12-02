@@ -93,6 +93,31 @@ test('the browser Git worker can reopen a repository and preserve its real Git i
   const initialSha = outputs[7].slice(0, -1);
   assert.match(initialSha, /^[a-f0-9]{40}$/);
 
+  const committer = 'Release Editor <editor@example.invalid>';
+  const withCommitter = initial.metadata.map(([name, bytes]) => [name, name === '.git/config'
+    ? encoder.encode(decoder.decode(bytes) + '\n[user]\nname = Release Editor\nemail = editor@example.invalid\n') : bytes]);
+  const message = 'Revised title\n\nReviewed-by: Reviewer <reviewer@example.invalid>';
+  const signed = message + '\nSigned-off-by: ' + committer + '\n';
+  async function readNewCommit(result) {
+    const oid = decoder.decode(result.results.at(-1)).slice(0, -1);
+    return decoder.decode((await run(result.metadata, [['read-commit', oid]])).results[0]);
+  }
+  const amend = await run(withCommitter, [
+    ['read-commit', initialSha], ['commit', '', '', message, '--amend', '--signoff'],
+  ]);
+  const oldCommit = decoder.decode(amend.results[0]);
+  const newCommit = await readNewCommit(amend);
+  assert.equal(newCommit.match(/^author .+$/m)[0], oldCommit.match(/^author .+$/m)[0]);
+  assert.doesNotMatch(newCommit, /^parent /m);
+  assert.ok(newCommit.includes('committer ' + committer));
+  assert.ok(newCommit.endsWith('\n\n' + signed));
+  const again = await run(amend.metadata, [['commit', '', '', signed, '--signoff', '--amend']]);
+  assert.equal((await readNewCommit(again)).split('Signed-off-by:').length, 2);
+  await assert.rejects(run(amend.metadata, [['commit', '', '', 'No changes']]), /Stage changes/);
+  const empty = await run(amend.metadata, [['commit', '', '', 'Checkpoint', '--allow-empty']]);
+  assert.ok((await readNewCommit(empty)).includes('parent ' + decoder.decode(amend.results[1]).slice(0, -1)));
+  await assert.rejects(run([], [['init', 'main'], ['commit', ...identity, 'Root', '--amend']]), /no commit to amend/);
+
   const configured = await run(initial.metadata, [
     ['remotes'],
     ['remote-add', 'origin', 'https://github.com/example/project.git'],
@@ -205,6 +230,11 @@ test('the browser Git worker can reopen a repository and preserve its real Git i
   assert.equal(mixed.worktree, null);
   assert.equal(decoder.decode(mixed.results[1]), 'one\n');
   await assert.rejects(run(soft.metadata, [['reset', 'soft', 'HEAD^']]), /Resetting the commit/);
+  const amendedMerge = await run([...reopened.metadata, side.object, merge.object,
+    ['.git/refs/heads/main', encoder.encode(merge.sha + '\n')],
+  ], [['commit', ...identity, 'Revised merge message', '--amend']]);
+  const mergeParents = (await readNewCommit(amendedMerge)).match(/^parent [0-9a-f]+$/gm);
+  assert.deepEqual(mergeParents, ['parent ' + nextSha.slice(0, -1), 'parent ' + side.sha]);
   const merged = await run([
     ...reopened.metadata, side.object, merge.object,
     ['.git/refs/heads/main', encoder.encode(`${merge.sha}\n`)],

@@ -440,15 +440,60 @@ static int unstage(git_repository *repo, const char *path)
     return code < 0 ? git_wasi_fail("Unstaging the file") : 0;
 }
 
-static int commit(git_repository *repo, const char *name, const char *email, const char *message)
+static char *signed_message(const char *message, const git_signature *committer)
 {
+    git_message_trailer_array trailers = {0};
+    if (git_message_trailers(&trailers, message) < 0)
+        return NULL;
+    const char *separator = trailers.count ? "\n" : "\n\n";
+    git_message_trailer_array_free(&trailers);
+
+    size_t length = strlen(message);
+    while (length && (message[length - 1] == '\n' || message[length - 1] == '\r'))
+        length--;
+    const char *format = "Signed-off-by: %s <%s>";
+    int line_length = snprintf(NULL, 0, format, committer->name, committer->email);
+    if (line_length < 0 || length > SIZE_MAX - (size_t)line_length - 4)
+        return NULL;
+    char *result = malloc(length + line_length + 4);
+    if (!result)
+        return NULL;
+    memcpy(result, message, length);
+    size_t start = length + (length ? strlen(separator) : 0);
+    memcpy(result + length, separator, start - length);
+    snprintf(result + start, line_length + 1, format, committer->name, committer->email);
+    size_t previous = length;
+    while (previous && result[previous - 1] != '\n')
+        previous--;
+    if (length - previous == (size_t)line_length && !memcmp(result + previous, result + start, line_length))
+        start = previous;
+    result[start + line_length] = '\n';
+    result[start + line_length + 1] = '\0';
+    return result;
+}
+
+static int commit(git_repository *repo, const char *name, const char *email, const char *message,
+    int option_count, char **options)
+{
+    int amend = 0, signoff = 0, allow_empty = 0;
+    for (int i = 0; i < option_count; i++) {
+        if (!strcmp(options[i], "--amend")) amend = 1;
+        else if (!strcmp(options[i], "--signoff")) signoff = 1;
+        else if (!strcmp(options[i], "--allow-empty")) allow_empty = 1;
+        else {
+            fputs("Unknown commit option.\n", stderr);
+            return 1;
+        }
+    }
     if (git_repository_state(repo) != GIT_REPOSITORY_STATE_NONE) {
         fputs("Finish the current Git operation before committing.\n", stderr);
         return 1;
     }
     git_index *index = NULL;
     git_tree *tree = NULL;
-    git_signature *author = NULL;
+    git_signature *author = NULL, *committer = NULL;
+    git_commit *amend_parent = NULL;
+    char *signed_text = NULL;
     const git_commit *parents[1] = { NULL };
     git_commit *parent = NULL;
     git_oid id;
@@ -458,7 +503,12 @@ static int commit(git_repository *repo, const char *name, const char *email, con
         git_wasi_fail("Preparing the commit");
         goto done;
     }
-    if ((*name || *email ? git_signature_now(&author, name, email) : git_signature_default(&author, repo)) < 0) {
+    if ((*name || *email) && git_signature_now(&author, name, email) < 0) {
+        git_wasi_fail("Reading the commit author");
+        goto done;
+    }
+    if (git_signature_default(&committer, repo) < 0 &&
+        (!author || git_signature_dup(&committer, author) < 0)) {
         git_wasi_fail("Set user.name and user.email in the Git configuration before committing");
         goto done;
     }
@@ -468,17 +518,42 @@ static int commit(git_repository *repo, const char *name, const char *email, con
             git_wasi_fail("Reading the parent commit");
             goto done;
         }
-        if (git_oid_equal(git_tree_id(tree), git_commit_tree_id(parent))) {
-            fputs("Stage changes before committing.\n", stderr);
-            goto done;
-        }
         parents[0] = parent;
-    } else if (head != GIT_ENOTFOUND) {
+    } else if (head != GIT_ENOTFOUND && head != GIT_EUNBORNBRANCH) {
         git_wasi_fail("Resolving the parent commit");
         goto done;
     }
-    if (git_commit_create(&id, repo, "HEAD", author, author, NULL, message, tree,
-            parent ? 1 : 0, parents) < 0) {
+    if (amend && !parent) {
+        fputs("There is no commit to amend.\n", stderr);
+        goto done;
+    }
+    if (!allow_empty && !(amend && git_commit_parentcount(parent) > 1)) {
+        const git_commit *base = parent;
+        if (amend) {
+            if (git_commit_parentcount(parent) && git_commit_parent(&amend_parent, parent, 0) < 0) {
+                git_wasi_fail("Reading the amended commit's parent");
+                goto done;
+            }
+            base = amend_parent;
+        }
+        if (base ? git_oid_equal(git_tree_id(tree), git_commit_tree_id(base)) : !git_tree_entrycount(tree)) {
+            fputs("Stage changes before committing.\n", stderr);
+            goto done;
+        }
+    }
+    if (signoff) {
+        signed_text = signed_message(message, committer);
+        if (!signed_text) {
+            fputs("Could not sign off the commit message.\n", stderr);
+            goto done;
+        }
+        message = signed_text;
+    }
+    int written = amend
+        ? git_commit_amend(&id, parent, "HEAD", author, committer, NULL, message, tree)
+        : git_commit_create(&id, repo, "HEAD", author ? author : committer, committer, NULL,
+            message, tree, parent ? 1 : 0, parents);
+    if (written < 0) {
         git_wasi_fail("Writing the commit");
         goto done;
     }
@@ -486,7 +561,10 @@ static int commit(git_repository *repo, const char *name, const char *email, con
     git_wasi_field(git_oid_tostr(hex, sizeof(hex), &id));
     code = 0;
 done:
+    free(signed_text);
+    git_commit_free(amend_parent);
     git_commit_free(parent);
+    git_signature_free(committer);
     git_signature_free(author);
     git_tree_free(tree);
     git_index_free(index);
@@ -589,8 +667,8 @@ int main(int argc, char **argv)
         code = stage(repo, argv[2], 1);
     } else if (!strcmp(argv[1], "unstage") && argc == 3) {
         code = unstage(repo, argv[2]);
-    } else if (!strcmp(argv[1], "commit") && argc == 5) {
-        code = commit(repo, argv[2], argv[3], argv[4]);
+    } else if (!strcmp(argv[1], "commit") && argc >= 5 && argc <= 8) {
+        code = commit(repo, argv[2], argv[3], argv[4], argc - 5, argv + 5);
     } else if (!strcmp(argv[1], "stash-list") && argc == 2) {
         code = git_wasi_stash_list(repo);
     } else if (!strcmp(argv[1], "stash-save") && argc >= 3) {

@@ -5,7 +5,7 @@ import { BrowserPython } from './browser-python.js?v=python-watch-1';
 import { BrowserClangd } from './browser-clangd.js?v=sdk-restore-1';
 import { BrowserRust } from './browser-rust.js?v=rust-handshake-1';
 import { BrowserRunBridge } from './browser-run.js?v=clang-source-links-1';
-import { BrowserGit } from './browser-git.js?v=uncommit-1';
+import { BrowserGit } from './browser-git.js?v=commit-options-1';
 import { openBrowserDatabase } from './browser-database.js?v=history-1';
 
 async function prepareDatabase(notify) {

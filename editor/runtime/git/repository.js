@@ -141,7 +141,9 @@ export class GitWasiWorktree {
     const pathIndex = fileHistory ? 1 : pathArguments.get(operation);
     const saveStash = operation === 'stash-save';
     const validCount = saveStash ? args.length >= 1 && args.length <= 8193 : args.length === argCounts.get(operation);
-    if (!validCount
+    const commitOptions = operation === 'commit' && args.length >= 3 && args.length <= 6
+      && args.slice(3).every(flag => ['--amend', '--signoff', '--allow-empty'].includes(flag));
+    if ((!validCount && !commitOptions)
       || args.some(arg => typeof arg !== 'string' || arg.includes('\0'))
       || (saveStash && args.slice(1).some(path => !validPath(path) || isMetadata(path)))
       || (pathIndex !== undefined && (!validPath(args[pathIndex]) || isMetadata(args[pathIndex])))) {
