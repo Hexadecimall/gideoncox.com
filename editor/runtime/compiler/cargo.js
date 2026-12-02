@@ -261,7 +261,9 @@ function packageTarget(metadata, manifest, source, { check = false } = {}) {
   const binaries = [];
   for (const pkg of scope) {
     for (const target of pkg.targets) {
-      if (target.kind.includes('test') && target.src_path === source) return { pkg, target, kind: 'test' };
+      if (target.src_path === source && ['test', 'bench'].includes(target.kind[0])) {
+        return { pkg, target, kind: target.kind[0] };
+      }
       if (target.kind.includes('example') && target.src_path === source) {
         if (!check && !target.crate_types.includes('bin')) throw new Error('This Cargo example builds a library.');
         return { pkg, target, kind: 'example' };
@@ -647,7 +649,8 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     };
   }
   const selected = buildOnly || task || terminalClippy ? undefined : packageTarget(project, path, `${PROJECT}/${source}`, { check: clippy });
-  const command = task ? [task.command] : clippy || checkOnly ? ['check'] : selected?.kind === 'test' ? ['test', '--no-run'] : ['build'];
+  const harness = ['test', 'bench'].includes(selected?.kind);
+  const command = task ? [task.command] : clippy || checkOnly ? ['check'] : harness ? [selected.kind, '--no-run'] : ['build'];
   const build = await cargo([
     ...command,
     ...(selected ? ['--package', selected.pkg.name, '--' + selected.kind, selected.target.name] : []), '--target', TARGET,
@@ -678,8 +681,8 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   const binary = executable?.startsWith(BUILD + '/') && lookup(root, executable)?.data;
   if (!binary?.length) throw new Error('Cargo produced no WebAssembly executable.');
   // Cargo launches tests in the member's directory. Compiled manifest paths stay absolute.
-  const testMounts = selected.kind === 'test'
+  const testMounts = harness
     ? () => [mount('.', lookup(root, selected.pkg.manifest_path.slice(0, -'/Cargo.toml'.length))), mount(PROJECT, directory)]
     : undefined;
-  return { code: 0, binary, executable: selected.target.name, testMounts, diagnostics, buildOutput };
+  return { code: 0, binary, executable: selected.target.name, testMounts, benchmark: selected.kind === 'bench', diagnostics, buildOutput };
 }

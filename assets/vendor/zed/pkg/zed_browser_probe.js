@@ -7,13 +7,13 @@ import { hostProcessClose, hostProcessEndInput, hostProcessKill, hostProcessOpen
 import { read_snapshot, write_snapshot } from './snippets/sqlez-43af55820049deaf/inline0.js?v=deb9ae7bf68b';
 import { zed_terminal_close, zed_terminal_open, zed_terminal_read, zed_terminal_resize, zed_terminal_write } from './snippets/terminal-7787c710b9bf8938/inline0.js?v=c0256ab0220a';
 import { pick_device_path } from './snippets/zed-browser-probe-984083f426ae6cea/inline0.js?v=7d5adb4e76c7';
-import { cancel_completion, manage_models, restore_model, start_completion } from './snippets/zed-browser-probe-984083f426ae6cea/inline2.js?v=55c7f1a836c2';
-import { browserTrustedPaths, restoredBrowserFolder, saveBrowserTrustedPaths } from './snippets/zed-browser-probe-984083f426ae6cea/inline4.js?v=31d4ea8a9534';
+import { browserTrustedPaths, restoredBrowserFolder, saveBrowserTrustedPaths } from './snippets/zed-browser-probe-984083f426ae6cea/inline1.js?v=31d4ea8a9534';
+import { cancel_completion, manage_models, restore_model, start_completion } from './snippets/zed-browser-probe-984083f426ae6cea/inline3.js?v=55c7f1a836c2';
 import * as import1 from "./snippets/gpui_web-0af9cb5cb0e6d296/inline0.js?v=8dc7d3533dd0"
 import * as import2 from "./snippets/smol-25bff7170e128a87/inline0.js?v=214a6d8d6f53"
-import * as import3 from "./snippets/zed-browser-probe-984083f426ae6cea/inline4.js?v=31d4ea8a9534"
-import * as import4 from "./snippets/zed-browser-probe-984083f426ae6cea/inline1.js?v=d6b485245225"
-import * as import5 from "./snippets/zed-browser-probe-984083f426ae6cea/inline3.js?v=d7b086c8b913"
+import * as import3 from "./snippets/zed-browser-probe-984083f426ae6cea/inline4.js?v=d7b086c8b913"
+import * as import4 from "./snippets/zed-browser-probe-984083f426ae6cea/inline2.js?v=d6b485245225"
+import * as import5 from "./snippets/zed-browser-probe-984083f426ae6cea/inline1.js?v=31d4ea8a9534"
 
 
 /**
@@ -3338,8 +3338,8 @@ function __wbg_get_imports() {
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000003: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [F64, F64, String], shim_idx: 105448, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_180665);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [F64, F64, String], shim_idx: 107000, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_181820);
             return addHeapObject(ret);
         },
         __wbindgen_cast_0000000000000004: function(arg0, arg1) {
@@ -3443,8 +3443,8 @@ function __wbg_get_imports() {
         "./snippets/gpui_web-0af9cb5cb0e6d296/inline0.js": import1,
         "./snippets/smol-25bff7170e128a87/inline0.js": import2,
         "./snippets/zed-browser-probe-984083f426ae6cea/inline4.js": import3,
-        "./snippets/zed-browser-probe-984083f426ae6cea/inline1.js": import4,
-        "./snippets/zed-browser-probe-984083f426ae6cea/inline3.js": import5,
+        "./snippets/zed-browser-probe-984083f426ae6cea/inline2.js": import4,
+        "./snippets/zed-browser-probe-984083f426ae6cea/inline1.js": import5,
     };
 }
 
@@ -3502,10 +3502,10 @@ function __wasm_bindgen_func_elem_71788(arg0, arg1, arg2, arg3) {
     wasm.__wasm_bindgen_func_elem_71788(arg0, arg1, addHeapObject(arg2), addHeapObject(arg3));
 }
 
-function __wasm_bindgen_func_elem_180665(arg0, arg1, arg2, arg3, arg4) {
+function __wasm_bindgen_func_elem_181820(arg0, arg1, arg2, arg3, arg4) {
     const ptr0 = passStringToWasm0(arg4, wasm.__wbindgen_export, wasm.__wbindgen_export2);
     const len0 = WASM_VECTOR_LEN;
-    wasm.__wasm_bindgen_func_elem_180665(arg0, arg1, arg2, arg3, ptr0, len0);
+    wasm.__wasm_bindgen_func_elem_181820(arg0, arg1, arg2, arg3, ptr0, len0);
 }
 
 

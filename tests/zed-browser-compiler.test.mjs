@@ -1059,6 +1059,36 @@ test('cargo test selects workspace members and runs their unit and integration s
   assert.doesNotMatch(custom.output, /test unit_ok/);
 });
 
+test('Cargo runs benchmark harnesses and forwards arguments to a selected custom bench', async () => {
+  const files = {
+    'Cargo.toml': '[workspace]\nmembers=["core"]\nresolver="2"\n',
+    'core/Cargo.toml': '[package]\nname="core-demo"\nversion="0.1.0"\nedition="2021"\n'
+      + '[[bench]]\nname="custom"\npath="checks/custom.rs"\nharness=false\n',
+    'core/src/lib.rs': 'pub fn value() -> u32 { 42 }',
+    'core/checks/custom.rs': `fn main() {
+      assert!(cfg!(test));
+      assert!(std::path::Path::new("Cargo.toml").is_file());
+      println!("custom {} {:?}", core_demo::value(), std::env::args().skip(1).collect::<Vec<_>>());
+    }`,
+    'core/benches/timing.rs': `#![feature(test)]
+      extern crate test;
+      #[bench] fn sum(b: &mut test::Bencher) { b.iter(|| test::black_box(core_demo::value())); }`,
+  };
+  const job = { command: 'browser-rust', target: 'cargo-bench', script: 'Cargo.toml', files };
+  const custom = await run({ ...job, programArgs: ['-p', 'core-demo', '--bench', 'custom', '--', 'two words'] });
+  assert.equal(custom.code, 0, custom.output);
+  assert.match(custom.output, /custom 42 \["two words", "--bench"\]/);
+  const compiled = await run({ ...job, programArgs: ['--bench', 'custom', '--no-run'] });
+  assert.equal(compiled.code, 0, compiled.output);
+  assert.doesNotMatch(compiled.output, /custom 42/);
+  const active = await run({ ...job, target: 'wasi', script: 'core/checks/custom.rs', programArgs: ['active'] });
+  assert.equal(active.code, 0, active.output);
+  assert.match(active.output, /custom 42 \["active", "--bench"\]/);
+  const timed = await run({ ...job, programArgs: ['--bench', 'timing', 'sum'] });
+  assert.equal(timed.code, 0, timed.output);
+  assert.match(timed.output, /sum[^\n]+bench:[^\n]+ns\/iter/);
+});
+
 test('cargo metadata resolves workspace targets and dependency IDs with editor paths', async () => {
   const pkg = name => `[package]\nname="${name}"\nversion="0.1.0"\nedition="2021"\n`;
   const files = {

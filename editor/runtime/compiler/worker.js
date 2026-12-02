@@ -303,7 +303,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=registry-output-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-bench-1');
   const manifest = findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -368,14 +368,14 @@ async function rustBuild(job, settings, output) {
         // Older terminal sessions send only application arguments with the WASI target.
         args: job.target === 'wasi' ? ['--', ...(settings.args ?? [])] : job.programArgs ?? [],
       };
-    } else if (job.target === 'cargo-test') {
+    } else if (job.target === 'cargo-test' || job.target === 'cargo-bench') {
       task = {
-        command: 'test', args: job.programArgs ?? [],
+        command: job.target.slice('cargo-'.length), args: job.programArgs ?? [],
         execute: async (binary, name, args, mounts, env) =>
           (await runProgram(binary, name, args, project, output, job.stdin, mounts, env)).code,
       };
     }
-    const { code, binary, executable, testMounts, buildOutput, diagnostics, invocation, cargoArtifacts } =
+    const { code, binary, executable, testMounts, benchmark, buildOutput, diagnostics, invocation, cargoArtifacts } =
       await buildCargo({ buildOnly, checkOnly, buildArgs: buildOnly ? job.programArgs : undefined, task });
     const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
     postMessage({ cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics ?? []) });
@@ -385,9 +385,10 @@ async function rustBuild(job, settings, output) {
     }
     if (cargoArtifacts) return { code, cargoArtifacts };
     if (code || buildOnly || task) return { code };
-    return runProgram(binary, executable, settings.args ?? [], project, output, job.stdin, testMounts);
+    return runProgram(binary, executable, benchmark ? [...(settings.args ?? []), '--bench'] : settings.args ?? [],
+      project, output, job.stdin, testMounts);
   }
-  if (['cargo-build', 'cargo-check', 'cargo-test', 'cargo-run'].includes(job.target)) throw new Error('No Cargo.toml in this file’s project.');
+  if (['cargo-build', 'cargo-check', 'cargo-test', 'cargo-bench', 'cargo-run'].includes(job.target)) throw new Error('No Cargo.toml in this file’s project.');
   const { compileRust } = await import('./rustc.js?v=archive-mount-1');
   print(output, `Compiling ${source}`);
   const { code, binary } = await compileRust(project.dir, source, output);

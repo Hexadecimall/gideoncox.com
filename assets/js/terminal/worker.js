@@ -1,4 +1,4 @@
-import { Interrupted, Shell } from './shell.js?v=execute-wasi-1';
+import { Interrupted, Shell } from './shell.js?v=cargo-bench-1';
 import { projectChannel } from './project-ipc.js?v=1';
 import { pack, unpack } from './wasm.js?v=project-fs-1';
 

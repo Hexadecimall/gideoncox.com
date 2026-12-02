@@ -104,6 +104,12 @@ Cargo runs library and binary unit tests and integration tests in each package�
 directory. A failing suite returns Cargo’s exit code 101. Documentation tests
 require a browser build of rustdoc and are currently unavailable.
 
+Use **Run and Build → Cargo Bench** to benchmark the current Cargo package or
+the default workspace members. In Browser Ark, `cargo bench --bench speed`
+selects one benchmark and `cargo bench --no-run` just compiles it. Cargo
+forwards arguments after `--` to the benchmark harness. Opening a benchmark's
+entry file and choosing **Build and Run WebAssembly** runs that target alone.
+
 Open an integration test file and choose **Build and Run WebAssembly** to run its
 Cargo target. **Run WebAssembly with Arguments** accepts Rust test filters and
 options such as `--exact`, `--ignored`, and `--nocapture`. The harness runs

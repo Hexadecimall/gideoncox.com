@@ -37,6 +37,23 @@ test('Rust accepts explicit rust-project.json and supplies a local sysroot', () 
   assert.deepEqual(browserRustProject(files, root), { sysroot_src: SYSROOT, crates });
 });
 
+test('Rust links declared and discovered Cargo benchmarks to the library and dev dependencies', () => {
+  const files = fileMap({
+    'Cargo.toml': '[package]\nname="widget"\nedition="2021"\n'
+      + '[dev-dependencies]\nhelper={path="helper"}\n[[bench]]\nname="custom"\npath="perf/measure.rs"\nharness=false',
+    'src/lib.rs': '', 'perf/measure.rs': '', 'benches/latency.rs': '', 'benches/throughput/main.rs': '',
+    'benches/throughput/support.rs': '', 'helper/Cargo.toml': '[package]\nname="helper"', 'helper/src/lib.rs': '',
+  });
+  for (const auto of [true, false]) {
+    const manifest = new TextDecoder().decode(files.get(root + '/Cargo.toml'));
+    if (!auto) files.set(root + '/Cargo.toml', bytes.encode(manifest.replace('edition="2021"', 'edition="2021"\nautobenches=false')));
+    const { crates } = browserRustProject(files, root);
+    const benches = crates.filter(crate => crate.cfg.includes('test'));
+    assert.deepEqual(benches.map(crate => crate.display_name), auto ? ['custom', 'latency', 'throughput'] : ['custom']);
+    for (const bench of benches) assert.deepEqual(bench.deps.map(dep => crates[dep.crate].display_name), ['helper', 'widget']);
+  }
+});
+
 test('Rust links declared and discovered Cargo examples to their package library', () => {
   const files = fileMap({
     'src/lib.rs': '', 'examples/single.rs': '', 'examples/multi/main.rs': '',

@@ -1,6 +1,6 @@
 import { Directory, Fd, File, OpenFile, PreopenDirectory, ConsoleStdout } from './wasi/index.js';
 import { WASIFarm, wait_async_polyfill } from './wasi-threads.js';
-import { browserRustProject, SYSROOT } from './project.js?v=registry-output-1';
+import { browserRustProject, SYSROOT } from './project.js?v=cargo-bench-1';
 import { RustServerLog } from './server-log.js';
 import { allocateRustMemory } from './shared-memory.js?v=1';
 import { TOOLCHAIN } from './standard-library.js';
