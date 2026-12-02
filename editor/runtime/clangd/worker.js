@@ -1,6 +1,7 @@
 import loadClangd from './clangd.js?v=21.1.0-2';
 import { LspFrames, lspFrame } from '/assets/js/zed/lsp-stream.js';
 import { allocateSharedMemory } from '../shared-memory.js';
+import { SDK_ROOT, sdkSourcePath } from './sdk-paths.js';
 import { projectBuildFlags } from './build-flags.js';
 
 const responses = new LspFrames();
@@ -77,7 +78,7 @@ async function start({ root, files, module }) {
   if (buildFlags) updateFile(`${root}/.clangd`, buildFlags);
   clangd.FS.chdir(root);
   postMessage({ type: 'ready' });
-  clangd.callMain(['--log=error', '--background-index=false', '--pch-storage=memory', '-j=2']);
+  clangd.callMain([`--path-mappings=${SDK_ROOT}/usr/include=/usr/include,${SDK_ROOT}/usr/lib/clang=/usr/lib/clang`, '--log=error', '--background-index=false', '--pch-storage=memory', '-j=2']);
 }
 
 function updateFile(path, bytes) {
@@ -89,9 +90,27 @@ function updateFile(path, bytes) {
   clangd.FS.writeFile(path, bytes);
 }
 
+function queryHeader({ operation, path }, port) {
+  let value = null;
+  try {
+    if (!sdkSourcePath(SDK_ROOT + (path === '/' ? '' : path))) return;
+    const fs = clangd.FS;
+    const stat = fs.stat(path);
+    const directory = fs.isDir(stat.mode);
+    if (operation === 'metadata') value = { directory, size: directory ? 0 : stat.size };
+    else if (operation === 'read' && fs.isFile(stat.mode)) value = fs.readFile(path);
+    else if (operation === 'read_dir' && directory) value = fs.readdir(path).filter(name => name !== '.' && name !== '..');
+  } catch { /* Zed also probes for files that do not exist. */ }
+  finally {
+    port.postMessage(value, value instanceof Uint8Array ? [value.buffer] : []);
+    port.close();
+  }
+}
+
 addEventListener('message', async ({ data }) => {
   try {
-    if (data.type === 'start') await start(data);
+    if (data.type === 'sdk-file') queryHeader(data, data.port);
+    else if (data.type === 'start') await start(data);
     else if (data.type === 'file') updateFile(data.path, data.bytes);
     else if (data.type === 'lsp') writeStdin(data.message);
   } catch (error) {

@@ -1,3 +1,4 @@
+import { isSdkPath } from '../../../editor/runtime/clangd/sdk-paths.js';
 import { isBrowserProject } from './paths.js?v=local-folders-1';
 import { isDevicePath, LocalFolders } from './local-folders.js?v=device-file-1';
 
@@ -204,6 +205,11 @@ export function installNativeHost(transport, ...browserServices) {
         return { paths };
       }
       const source = args.path ?? args.source;
+      if (isSdkPath(source) || isSdkPath(args.target)) {
+        const headers = browserServices.find(service => service.sdkFiles)?.sdkFiles;
+        if (!headers) throw new Error('Clang SDK headers are unavailable.');
+        return headers.fs(operation, args);
+      }
       if (isDevicePath(source) || isDevicePath(args.target)) {
         if (!isDevicePath(source) || (args.target && !isDevicePath(args.target))) {
           throw new Error('Copy within browser-selected folders only.');

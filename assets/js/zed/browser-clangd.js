@@ -1,3 +1,5 @@
+import { ClangHeaders } from './clang-headers.js';
+import { CLANGD_VERSION } from '../../../editor/runtime/clangd/sdk-paths.js';
 import { BrowserLanguageServer } from './browser-language-server.js?v=project-snapshot-2';
 import { versionedAssetResponse } from './wasm-cache.js?v=5';
 import { BUILD_CONFIG } from '../../../editor/runtime/compiler/build-settings.js?v=2';
@@ -12,8 +14,7 @@ const flags = [
 ];
 
 async function compileClangd() {
-  const version = 'bd2be1eee5604a6ea2097136cb118479e978076ead7866421ad0b3340530d34c';
-  const asset = await versionedAssetResponse('/editor/runtime/clangd/clangd.wasm', version,
+  const asset = await versionedAssetResponse('/editor/runtime/clangd/clangd.wasm', CLANGD_VERSION,
     'zed-clangd-v1', { gzip: true, cacheBeforeCompile: true });
   if (!asset.response.ok) throw new Error(`Could not download clangd (HTTP ${asset.response.status}).`);
   try {
@@ -29,7 +30,7 @@ async function compileClangd() {
 export class BrowserClangd extends BrowserLanguageServer {
   constructor(
     zed,
-    makeWorker = () => new Worker('/editor/runtime/clangd/worker.js?v=21.1.0-6', { type: 'module' }),
+    makeWorker = () => new Worker('/editor/runtime/clangd/worker.js?v=sdk-headers-1', { type: 'module' }),
     compile = compileClangd,
   ) {
     let compiled;
@@ -48,6 +49,34 @@ export class BrowserClangd extends BrowserLanguageServer {
         return path.endsWith(`/${BUILD_CONFIG}`) || configFiles.has(name.toLowerCase()) || !name.includes('.')
           || /\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx|inl|inc|ipp|tpp|ixx|cppm|m|mm)$/i.test(name);
       },
+    });
+    this.sdkFiles = new ClangHeaders((operation, path) => this.queryHeader(operation, path));
+  }
+
+  async processOpen(options) {
+    const handle = await super.processOpen(options);
+    const server = this.get(handle.id);
+    server.headerRequests = new AbortController();
+    server.onExit = () => server.headerRequests.abort();
+    return handle;
+  }
+
+  async queryHeader(operation, path) {
+    const available = [...this.running.values()].filter(server => server.exitCode === null && server.headerRequests);
+    const server = available.find(server => server.worker) ?? available[0];
+    if (!server || !await server.ready || server.exitCode !== null) return null;
+    const { port1, port2 } = new MessageChannel();
+    const { signal } = server.headerRequests;
+    let stopped;
+    return new Promise((resolve, reject) => {
+      stopped = () => resolve(null);
+      signal.addEventListener('abort', stopped, { once: true });
+      port1.onmessage = ({ data }) => resolve(data);
+      port1.onmessageerror = () => reject(new Error('Could not read the Clang SDK header.'));
+      server.worker.postMessage({ type: 'sdk-file', operation, path, port: port2 }, [port2]);
+    }).finally(() => {
+      signal.removeEventListener('abort', stopped);
+      port1.close();
     });
   }
 }

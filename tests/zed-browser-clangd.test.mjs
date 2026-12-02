@@ -6,12 +6,55 @@ import { gunzipSync } from 'node:zlib';
 import { allocateSharedMemory } from '../editor/runtime/shared-memory.js';
 import { MAX_PROJECT, projectFiles, readLanguageFile } from '../assets/js/zed/browser-language-server.js';
 import { LocalFolders } from '../assets/js/zed/local-folders.js';
+import { ClangHeaders } from '../assets/js/zed/clang-headers.js';
+import { SDK_ROOT } from '../editor/runtime/clangd/sdk-paths.js';
 import { BrowserClangd } from '../assets/js/zed/browser-clangd.js';
 import { LspFrames, lspFrame } from '../assets/js/zed/lsp-stream.js';
 import { installNativeHost } from '../assets/js/zed/native-host.js';
 import { projectBuildFlags } from '../editor/runtime/clangd/build-flags.js';
 
 const compileTestModule = () => WebAssembly.compile(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
+
+test('clangd headers reopen read-only from browser storage without starting a language server', async () => {
+  const entries = new Map();
+  const cache = {
+    keys: async () => [...entries.keys()].map(key => new URL(key, 'https://editor.example')).map(url => ({ url: url.href })),
+    match: async key => entries.get(key)?.clone(), put: async (key, value) => entries.set(key, value),
+  };
+  const caches = { open: async () => cache };
+  const bytes = new TextEncoder().encode('int puts(const char *);');
+  const header = SDK_ROOT + '/usr/include/wasm32-wasi/stdio.h';
+  const files = new ClangHeaders(async (operation, path) => {
+    assert.equal(path, '/usr/include/wasm32-wasi/stdio.h');
+    assert.equal(operation, 'read');
+    return bytes;
+  }, caches);
+  assert.deepEqual(await files.fs('read', { path: header }), bytes);
+  const restored = new ClangHeaders(async () => null, caches);
+  const metadata = await restored.fs('metadata', { path: header });
+  assert.equal(metadata.is_writable, false);
+  assert.equal(metadata.len, bytes.length);
+  assert.equal(await restored.fs('metadata', { path: header + '/' }), null);
+  assert.deepEqual(await restored.fs('read', { path: header }), bytes);
+  assert.deepEqual(await restored.fs('read_dir', { path: SDK_ROOT + '/usr/include' }), [SDK_ROOT + '/usr/include/wasm32-wasi']);
+  assert.equal(await restored.fs('metadata', { path: SDK_ROOT + '/usr/include/../../secret' }), null);
+  for (const operation of ['write', 'remove_file', 'rename', 'create_dir']) {
+    await assert.rejects(restored.fs(operation, { path: header }), /read-only/);
+  }
+});
+
+test('a header still opens when browser storage cannot save it', async () => {
+  const bytes = Uint8Array.of(1, 2, 3);
+  let queries = 0;
+  const files = new ClangHeaders(async () => { queries++; return bytes; }, {
+    open: async () => ({ keys: async () => [], match: async () => undefined,
+      put: async () => { throw new Error('Quota exceeded'); } }),
+  });
+  const path = SDK_ROOT + '/usr/include/stdarg.h';
+  assert.deepEqual(await files.fs('read', { path }), bytes);
+  assert.deepEqual(await files.fs('read', { path }), bytes);
+  assert.equal(queries, 1);
+});
 
 test('folder snapshots skip oversized files before reading and preserve the remaining byte budget', async t => {
   const reads = [];
