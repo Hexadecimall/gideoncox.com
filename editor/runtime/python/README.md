@@ -17,6 +17,13 @@ that run. The runtime includes Python's portable standard library. Native
 extensions, sockets, subprocesses and package installation are unavailable.
 Browser cross-origin isolation enables blocking terminal input in the worker.
 
+## Python code actions
+
+Use **editor: organize imports** to sort the active file's imports with Pyright.
+For a parameter such as `count: int = None`, open code actions on the reported
+default value and choose **Add "Optional" to Type Annotation**. Pyright updates
+the annotation and supplies the typing import in the same edit.
+
 ## Formatting
 
 Zed's **editor: format** command formats the current Python buffer with Ruff.

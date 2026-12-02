@@ -1,0 +1,90 @@
+--- a/packages/browser-pyright/src/browser-server.ts
++++ b/packages/browser-pyright/src/browser-server.ts
+@@ -26,6 +26,7 @@
+ import { BackgroundAnalysisBase, BackgroundAnalysisRunnerBase } from 'pyright-internal/backgroundAnalysisBase';
+ import { InitializationData } from 'pyright-internal/backgroundThreadBase';
+ import { CommandController } from 'pyright-internal/commands/commandController';
++import { Commands } from 'pyright-internal/commands/commands';
+ import { DefaultCancellationProvider } from 'pyright-internal/common/cancellationUtils';
+ import { ConfigOptions } from 'pyright-internal/common/configOptions';
+ import { ConsoleInterface, convertLogLevel, LogLevel } from 'pyright-internal/common/console';
+@@ -73,6 +74,7 @@
+                 fileWatcherHandler,
+                 cancellationProvider: new DefaultCancellationProvider(),
+                 maxAnalysisTimeInForeground,
++                supportedCommands: [Commands.orderImports, Commands.addMissingOptionalToParam],
+                 supportedCodeActions: [CodeActionKind.QuickFix, CodeActionKind.SourceOrganizeImports],
+             },
+             connection,
+@@ -298,7 +300,7 @@
+ 
+         const filePath = convertUriToPath(this._serviceFS, params.textDocument.uri);
+         const workspace = await this.getWorkspaceForFile(filePath);
+-        return CodeActionProvider.getCodeActionsForPosition(workspace, filePath, params.range, undefined, token);
++        return CodeActionProvider.getCodeActionsForPosition(workspace, filePath, params.range, params.context.only, token);
+     }
+ 
+     protected createProgressReporter(): ProgressReporter {
+--- a/packages/pyright-internal/src/languageService/codeActionProvider.ts
++++ b/packages/pyright-internal/src/languageService/codeActionProvider.ts
+@@ -35,7 +35,22 @@
+ 
+         const codeActions: CodeAction[] = [];
+ 
+-        if (!workspace.disableLanguageServices) {
++        if (workspace.disableLanguageServices) {
++            return codeActions;
++        }
++
++        const requested = (kind: CodeActionKind) =>
++            kinds?.some((parent) => kind === parent || kind.startsWith(parent + '.'));
++
++        if (requested(CodeActionKind.SourceOrganizeImports) && !workspace.disableOrganizeImports) {
++            const title = Localizer.CodeAction.organizeImports();
++            const uri = convertPathToUri(workspace.service.getImportResolver().fileSystem, filePath);
++            codeActions.push(
++                CodeAction.create(title, Command.create(title, Commands.orderImports, uri), CodeActionKind.SourceOrganizeImports)
++            );
++        }
++
++        if (!kinds || requested(CodeActionKind.QuickFix)) {
+             const diags = await workspace.service.getDiagnosticsForRange(filePath, range, token);
+             const typeStubDiag = diags.find((d) => {
+                 const actions = d.getActions();
+--- a/packages/pyright-internal/src/analyzer/typeEvaluator.ts
++++ b/packages/pyright-internal/src/analyzer/typeEvaluator.ts
+@@ -17284,7 +17284,6 @@
+         node.parameters.forEach((param, index) => {
+             let paramType: Type | undefined;
+             let annotatedType: Type | undefined;
+-            let isNoneWithoutOptional = false;
+             let paramTypeNode: ExpressionNode | undefined;
+ 
+             if (param.name) {
+@@ -17336,11 +17335,7 @@
+             }
+ 
+             if (annotatedType) {
+-                const adjustedAnnotatedType = adjustParameterAnnotatedType(param, annotatedType);
+-                if (adjustedAnnotatedType !== annotatedType) {
+-                    annotatedType = adjustedAnnotatedType;
+-                    isNoneWithoutOptional = true;
+-                }
++                annotatedType = adjustParameterAnnotatedType(param, annotatedType);
+             }
+ 
+             let defaultValueType: Type | undefined;
+@@ -17375,7 +17370,12 @@
+                             param.defaultValue
+                         );
+ 
+-                        if (isNoneWithoutOptional && paramTypeNode) {
++                        if (
++                            paramTypeNode &&
++                            param.defaultValue.nodeType === ParseNodeType.Constant &&
++                            param.defaultValue.constType === KeywordType.None &&
++                            isNoneInstance(defaultValueType)
++                        ) {
+                             const addOptionalAction: AddMissingOptionalToParamAction = {
+                                 action: Commands.addMissingOptionalToParam,
+                                 offsetOfTypeNode: paramTypeNode.start + 1,

@@ -166,6 +166,41 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
       textDocument: { uri, languageId: 'python', version: 1, text: contents.get(source) },
     } });
     const params = { textDocument: { uri }, position: { line: 1, character: 11 } };
+    const actionsUri = 'file://' + root + '/actions.py';
+    const actionSource = 'import sys\nimport os\n\ndef read(x: int = None, y: int = "wrong"):\n    return os.name, sys.version, x, y\n';
+    await send({ method: 'textDocument/didOpen', params: { textDocument: {
+      uri: actionsUri, languageId: 'python', version: 1, text: actionSource,
+    } } });
+    const issues = await receive(message => message.method === 'textDocument/publishDiagnostics'
+      && message.params.uri === actionsUri && message.params.diagnostics.length >= 2, 'default parameter errors');
+    async function actions(id, range, only) {
+      await send({ id, method: 'textDocument/codeAction', params: {
+        textDocument: { uri: actionsUri }, range, context: { diagnostics: issues.params.diagnostics, only },
+      } });
+      return reply(id);
+    }
+    async function execute(id, action) {
+      assert.ok(capabilities.executeCommandProvider.commands.includes(action.command.command));
+      await send({ id, method: 'workspace/executeCommand', params: action.command });
+      const result = await reply(id);
+      const edits = result.changes[actionsUri].slice().sort((a, b) =>
+        b.range.start.line - a.range.start.line || b.range.start.character - a.range.start.character);
+      return applyDocumentChanges(actionSource, edits.map(({ range, newText }) => ({ range, text: newText })));
+    }
+    const optional = issues.params.diagnostics.find(issue => issue.message.includes('None')).range;
+    const wrongType = issues.params.diagnostics.find(issue => issue.message.includes('wrong')).range;
+    const [organize] = await actions(81, optional, ['source.organizeImports']);
+    assert.equal(organize.command.command, 'pyright.organizeimports');
+    assert.equal(await execute(82, organize), actionSource.replace('import sys\nimport os', 'import os\nimport sys'));
+    const quickFixes = await actions(83, optional, ['quickfix']);
+    assert.deepEqual(quickFixes.map(action => action.command.command), ['pyright.addoptionalforparam']);
+    const fixed = await execute(84, quickFixes[0]);
+    assert.match(fixed, /from typing import Optional/);
+    assert.match(fixed, /x: Optional\[int\] = None, y: int = "wrong"/);
+    assert.deepEqual(await actions(85, wrongType, ['quickfix']), []);
+    assert.deepEqual(await actions(86, optional, ['source.fixAll']), []);
+    assert.deepEqual((await actions(87, optional, undefined)).map(action => action.kind), ['quickfix']);
+    await send({ method: 'textDocument/didClose', params: { textDocument: { uri: actionsUri } } });
     await send({ id: 2, method: 'textDocument/hover', params });
     assert.match(JSON.stringify(await reply(2)), /calculate/);
     await send({ id: 3, method: 'textDocument/definition', params });

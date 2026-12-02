@@ -6,7 +6,7 @@ import { applyDocumentChanges, documentReplacement, formatPython } from './pytho
 import { PYRIGHT_VERSION as VERSION, PythonStubs, translateStubUris } from './python-stubs.js';
 
 const VENDOR = new URL('../../vendor/pyright/', import.meta.url);
-const WORKER = `/editor/runtime/python/pyright-worker.js?v=${VERSION}-ready-1`;
+const WORKER = `/editor/runtime/python/pyright-worker.js?v=${VERSION}-actions-1`;
 const COMMAND = 'zed-browser-pyright';
 const MAX_OUTPUT = 24 * 1024 * 1024;
 const MAX_SESSIONS = 4;
