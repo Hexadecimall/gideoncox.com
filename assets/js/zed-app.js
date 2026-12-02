@@ -2,6 +2,7 @@ import { prepareEditorIsolation } from './zed/isolation.js?v=2';
 import { editorWasmResponse } from './zed/wasm-cache.js?v=4';
 
 const loading = document.querySelector('#loading');
+const progress = document.querySelector('#startup-progress');
 const build = '6cf3c1e047e5';
 const gzip = true;
 const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
@@ -32,7 +33,7 @@ async function downloadWasm() {
     let length = 0;
     const body = download.body(bytes => {
       length += bytes;
-      loading.textContent = ios ? 'Compiling Zed…' : `Loading Zed · ${(length / 1048576).toFixed(1)} MB`;
+      progress.textContent = ios ? 'Compiling Zed…' : `Loading Zed · ${(length / 1048576).toFixed(1)} MB`;
     });
     let module;
     if (!body || !WebAssembly.compileStreaming) {
@@ -73,7 +74,7 @@ async function start() {
   const [wasm, zed] = ios
     ? [await downloadWasm(), await prepareRuntime(notifyDatabase)]
     : await Promise.all([downloadWasm(), prepareRuntime(notifyDatabase)]);
-  loading.textContent = 'Starting Zed…';
+  progress.textContent = 'Starting Zed…';
   await zed.default({ module_or_path: wasm });
   const deadline = performance.now() + 30000;
   while (!zed.workspace_ready()) {
@@ -90,4 +91,10 @@ async function start() {
     }
   });
 }
-start().catch(error => { loading.textContent = `Zed could not start. ${error?.message || error}`; });
+start().catch(error => {
+  progress.hidden = true;
+  document.querySelector('#startup-error').textContent = `Zed could not start. ${error?.message || error}`;
+  const retry = document.querySelector('#startup-retry');
+  retry.addEventListener('click', () => location.reload());
+  retry.hidden = false;
+});
