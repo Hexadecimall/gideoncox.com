@@ -428,6 +428,15 @@ test('importing a local GGUF saves it in the downloadable library for a later lo
   assert.equal(entries.size, 0);
 });
 
+test('desktop LMA distinguishes HTTP access failures, certificate setup and timeouts', async t => {
+  const local = new DesktopLma(() => {});
+  t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Load failed'); });
+  await assert.rejects(local.connect('http://127.0.0.1:8080'), /local network access.*trusted HTTPS/);
+  await assert.rejects(local.connect('https://127.0.0.1:8443'), /local TLS certificate/);
+  t.mock.method(AbortSignal, 'timeout', () => AbortSignal.abort(new DOMException('Timed out', 'TimeoutError')));
+  await assert.rejects(local.connect('https://127.0.0.1:8443'), /timed out/);
+});
+
 test('desktop LMA only connects to loopback and streams the selected model', async t => {
   assert.throws(() => desktopUrl('https://example.com'), /this computer/);
   assert.throws(() => desktopUrl('http://localhost:8080/other'), /this computer/);

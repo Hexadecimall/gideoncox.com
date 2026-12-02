@@ -25,8 +25,14 @@ async function request(url, token, options = {}) {
       referrerPolicy: 'no-referrer',
     });
   } catch (error) {
-    if (options.signal?.aborted) throw error;
-    throw new Error('Could not reach LMA. Check that it is serving and allows this site.');
+    if (options.signal?.aborted) {
+      if (options.signal.reason?.name === 'TimeoutError') throw new Error('LMA timed out. Check the server address and port.');
+      throw error;
+    }
+    const hint = url.startsWith('https:')
+      ? 'Check the local TLS certificate and the origin allowed by LMA.'
+      : 'Check the server and its allowed origin. If HTTP is blocked, allow local network access or use trusted HTTPS.';
+    throw new Error(`Could not reach desktop LMA. ${hint}`);
   }
   if (!result.ok) {
     const body = await result.json().catch(() => null);

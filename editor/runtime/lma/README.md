@@ -39,3 +39,15 @@ LMA_ZED_ORIGIN=https://gideoncox.com lma s MODEL
 ```
 
 In the provider settings, click **Connect** for `http://127.0.0.1:8080`, enter an API key if the server requires one, and select a model marked **Desktop** in the Agent Panel. The server address is saved. The key and connection last until the page reloads. Desktop LMA supports Agent chat and function calls with a server that accepts OpenAI-compatible tools. The active Agent profile can offer file reads, directory listings, path search, text search, and diagnostics. Zed runs the selected tool and sends its result back to the local model. Browser model removal affects the browser’s cache.
+
+### HTTPS on loopback
+
+If the browser blocks HTTP from the live editor, use a trusted local HTTPS endpoint. The optional [Python listener](../../../connector/lma_https.py) streams requests to an existing LMA server on the same computer. It needs Python 3.8 or later and a certificate chain trusted by the browser with an IP subject alternative name for `127.0.0.1`. Keep the matching private key on the computer running LMA.
+
+With LMA running on port 8080 and the editor origin enabled, run:
+
+```sh
+python3 lma_https.py --cert loopback-chain.pem --key loopback-key.pem
+```
+
+Enter `https://127.0.0.1:8443` in **Desktop LMA** and click **Connect**. LMA still checks the requesting origin and any configured API key. Use `--port` to change the HTTPS port or `--lma-port` to select another LMA port. Ctrl-C stops the listener.

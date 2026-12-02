@@ -97,7 +97,7 @@ export interface InitOutput {
     readonly iswpunct: (a: number) => number;
     readonly iswupper: (a: number) => number;
     readonly iswxdigit: (a: number) => number;
-    readonly __wasm_bindgen_func_elem_179001: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly __wasm_bindgen_func_elem_179242: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly __wasm_bindgen_func_elem_71773: (a: number, b: number, c: number, d: number) => void;
     readonly __wasm_bindgen_func_elem_71790: (a: number, b: number, c: number, d: number) => void;
     readonly __wasm_bindgen_func_elem_166518: (a: number, b: number, c: number) => void;
