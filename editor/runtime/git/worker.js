@@ -1,4 +1,4 @@
-import { GitWasiWorktree, MAX_GIT_OUTPUT } from './repository.js?v=worktree-files-1';
+import { GitWasiWorktree, MAX_GIT_OUTPUT } from './repository.js?v=git-ignore-dirs-1';
 
 import { loadVersionedModule } from '../compiler/assets.js?v=rustfmt-cache-1';
 

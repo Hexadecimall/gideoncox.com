@@ -163,7 +163,10 @@ export class GitWasiWorktree {
     const validCount = saveStash ? args.length >= 1 && args.length <= 8193 : args.length === argCounts.get(operation);
     const commitOptions = operation === 'commit' && args.length >= 3 && args.length <= 6
       && args.slice(3).every(flag => ['--amend', '--signoff', '--allow-empty'].includes(flag));
-    if ((!validCount && !commitOptions)
+    // A trailing slash tells libgit2 to match directory-only ignore patterns.
+    const ignoreQuery = operation === 'ignored-directories' && args.length > 0 && args.length <= 8192
+      && args.every(path => typeof path === 'string' && path.endsWith('/') && validPath(path.slice(0, -1)) && !isMetadata(path));
+    if ((!validCount && !commitOptions && !ignoreQuery)
       || args.some(arg => typeof arg !== 'string' || arg.includes('\0'))
       || (saveStash && args.slice(1).some(path => !validPath(path) || isMetadata(path)))
       || (pathIndex !== undefined && (!validPath(args[pathIndex]) || isMetadata(args[pathIndex])))) {

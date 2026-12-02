@@ -13,6 +13,21 @@ const DISK_GIT_OBJECT = /^\.git\/objects\/(?:[a-f0-9]{2}\/[a-f0-9]{38}|pack\/pac
 const WORKTREE_GIT_FILES = new Set(['.gitignore', '.gitattributes', '.gitmodules']);
 const ACCESS = { mode: 'readwrite' };
 
+// A tracked descendant still participates in status when its parent is ignored.
+// Preserve the disk spelling when the selected filesystem folds case.
+function trackedDirectoryChildren(paths) {
+  const children = new Map();
+  for (const path of paths) {
+    let parent = '';
+    for (const name of path.toLowerCase().split('/')) {
+      if (!children.has(parent)) children.set(parent, new Set());
+      children.get(parent).add(name);
+      parent = parent ? parent + '/' + name : name;
+    }
+  }
+  return children;
+}
+
 function safePart(part) {
   return typeof part === 'string' && part.length > 0 && part !== '.' && part !== '..' && !/[\\/\x00]/.test(part);
 }
@@ -361,7 +376,7 @@ export class LocalFolders {
     }
   }
 
-  async gitSnapshot(path, includeTree, { selectContents, selectFiles, configOnly = false } = {}) {
+  async gitSnapshot(path, includeTree, { selectContents, selectFiles, ignoredDirectories, configOnly = false } = {}) {
     const root = await this.directory(this.parsed(path));
     const metadata = await entryAt(root, '.git');
     if (metadata?.kind !== 'directory') {
@@ -374,6 +389,10 @@ export class LocalFolders {
     let followsIncludes = false;
     let bytes = 0;
     let trackedPaths;
+    let indexedChildren;
+    const ignored = new Set();
+    const ruleFiles = [];
+    let nextLevel = [];
 
     for (let index = 0; index < directories.length; index++) {
       const [parent, directory] = directories[index];
@@ -392,24 +411,41 @@ export class LocalFolders {
           continue;
         }
       }
-      if (parent === '' && selectContents) trackedPaths = await selectContents(snapshot);
+      if (parent === '' && selectContents) {
+        trackedPaths = await selectContents(snapshot);
+        if (trackedPaths && ignoredDirectories) {
+          indexedChildren = trackedDirectoryChildren(trackedPaths);
+          for (const entry of snapshot) {
+            if (['.git/HEAD', '.git/config', '.git/info/exclude', '.git/objects', '.git/refs'].includes(entry[0])) {
+              ruleFiles.push(entry);
+            }
+          }
+        }
+      }
       if (configOnly && parent === '.git/objects' && !followsIncludes) continue;
       const worktree = parent !== '.git' && !parent.startsWith('.git/');
       const watchGitDirectory = parent === '.git' || parent === '.git/refs' || parent.startsWith('.git/refs/');
       const gitNames = [];
+      const parentIgnored = ignored.has(parent);
+      const trackedHere = indexedChildren?.get(parent.toLowerCase());
       for await (const entry of directory.values()) {
         if (watchGitDirectory && safePart(entry.name)) gitNames.push(entry.name);
         if (!safePart(entry.name) || entry.name === '.git' ||
             (parent === '.git' && UNUSED_GIT_DIRECTORIES.has(entry.name))) continue;
+        const trackedChild = trackedHere?.has(entry.name.toLowerCase());
+        if (parentIgnored && !trackedChild && !WORKTREE_GIT_FILES.has(entry.name)) continue;
         if (snapshot.length >= MAX_GIT_ENTRIES) throw new Error('The repository exceeds the browser Git snapshot limit.');
         const name = parent ? `${parent}/${entry.name}` : entry.name;
         if (entry.kind === 'directory') {
-          directories.push([name, entry]);
+          if (worktree && indexedChildren) {
+            if (parentIgnored) ignored.add(name);
+            nextLevel.push([name, entry]);
+          } else directories.push([name, entry]);
           snapshot.push([name, null]);
           continue;
         }
 
-        if (worktree && trackedPaths && !trackedPaths.has(name) && !WORKTREE_GIT_FILES.has(entry.name)) {
+        if (worktree && trackedPaths && !trackedPaths.has(name) && !trackedChild && !WORKTREE_GIT_FILES.has(entry.name)) {
           // Status needs the filename to report untracked files and apply ignore rules.
           snapshot.push([name, new Uint8Array()]);
           continue;
@@ -423,6 +459,7 @@ export class LocalFolders {
         }
         if (worktree || DISK_GIT_OBJECT.test(name)) {
           snapshot.push([name, file]);
+          if (indexedChildren && entry.name === '.gitignore') ruleFiles.push([name, file]);
           continue;
         }
         const config = name === '.git/config';
@@ -442,6 +479,18 @@ export class LocalFolders {
         isolatedConfig.set(contents);
         isolatedConfig.set(diskConfig, contents.length);
         snapshot.push([name, isolatedConfig]);
+      }
+      // Ask libgit2 about a whole level after collecting every parent's .gitignore.
+      if (worktree && index + 1 === directories.length && nextLevel.length) {
+        const candidates = nextLevel.map(([name]) => name).filter(name => !ignored.has(name));
+        const hasRules = ruleFiles.some(([name]) => name === '.git/info/exclude' || name.split('/').pop() === '.gitignore');
+        if (hasRules && candidates.length) {
+          for (const name of await ignoredDirectories(ruleFiles, candidates)) ignored.add(name);
+        }
+        for (const item of nextLevel) {
+          if (!ignored.has(item[0]) || indexedChildren.has(item[0].toLowerCase())) directories.push(item);
+        }
+        nextLevel = [];
       }
       // Content selection can inspect refs and objects as well as the index.
       if (includeTree && !worktree && index + 1 === directories.length) directories.push(['', root]);

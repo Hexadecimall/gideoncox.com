@@ -39,7 +39,7 @@ function blameFiles(snapshot, operations) {
 }
 
 export class BrowserGit {
-  constructor(makeWorker = () => new Worker('/editor/runtime/git/worker.js?v=worktree-files-1', { type: 'module' })) {
+  constructor(makeWorker = () => new Worker('/editor/runtime/git/worker.js?v=git-ignore-dirs-1', { type: 'module' })) {
     this.makeWorker = makeWorker;
     this.pending = new Map();
     this.nextId = 0;
@@ -98,6 +98,13 @@ export class BrowserGit {
     return paths;
   }
 
+  async ignoredDirectories(entries, names) {
+    const query = ['ignored-directories', ...names.map(name => name + '/')];
+    // send transfers byte buffers. Keep the original metadata for the final status request.
+    const { results } = await this.send(structuredClone(entries), [query], null);
+    return new Set(pathDecoder.decode(results[0]).split('\0').filter(Boolean).map(path => path.slice(0, -1)));
+  }
+
   async requestSelectedFolder(root, includeTree, operations, input) {
     if (operations.some(([operation]) => !READ_OPERATIONS.has(operation))) {
       throw new Error('Git changes to folders opened from disk are unavailable.');
@@ -116,7 +123,10 @@ export class BrowserGit {
         operation === 'remotes' || operation === 'branch-remote' || operation === 'default-branch');
       const selectFiles = includeTree && operations.every(([op]) => op === 'blame-buffer' || op === 'blame-revision')
         ? snapshot => blameFiles(snapshot, operations) : undefined;
-      entries = await folders.gitSnapshot(root, includeTree, { selectContents, selectFiles, configOnly });
+      entries = await folders.gitSnapshot(root, includeTree, {
+        selectContents, selectFiles, configOnly,
+        ignoredDirectories: (entries, names) => this.ignoredDirectories(entries, names),
+      });
     } finally {
       this.folderSnapshots--;
     }

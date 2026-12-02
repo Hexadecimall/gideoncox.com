@@ -724,6 +724,39 @@ test('the browser Git worker can reopen a repository and preserve its real Git i
   assert.ok(reads.includes('generated/.gitignore'));
   assert.ok(!reads.includes('generated/ignored.bin') && !reads.includes('untracked.txt'));
 
+  await t.test('disk status prunes ignored directories and preserves tracked files and negations', async t => {
+    const bytes = text => encoder.encode(text);
+    const entries = [
+      ...initial.metadata, [path, bytes('tracked change\n')],
+      ['.gitignore', bytes('/source/\n/cache-*/\n!/cache-keep/\n')],
+      ['.git/info/exclude', bytes('local-only/\n')],
+      ['cache-keep/new.txt', bytes('included')],
+      ['pkg/.gitignore', bytes('build/\n')],
+      ['pkg/show.txt', bytes('included')],
+      ['source/untracked.txt', bytes('ignored')],
+      ['local-only/junk', bytes('ignored')],
+      ['cache-one/junk', bytes('ignored')],
+    ];
+    for (let index = 0; index < 8200; index++) entries.push(['pkg/build/' + index, bytes('x')]);
+    const inspected = [];
+    const directory = folderFixture(entries, inspected);
+    const excluded = directory.children.get('local-only');
+    const scan = t.mock.method(excluded, 'values');
+    const root = await folders.mount(directory);
+    const { results } = await mountedGit.requestSelectedFolder(root, true, [['status'], ['diff', 'index-worktree']]);
+    const status = decoder.decode(results[0]);
+    assert.ok(status.includes(path) && status.includes('pkg/show.txt') && status.includes('cache-keep/new.txt'));
+    assert.doesNotMatch(status, /pkg\/build|cache-one|local-only|source\/untracked/);
+    assert.match(decoder.decode(results[1]), /\+tracked change/);
+    assert.ok(inspected.includes('pkg/.gitignore'));
+    assert.equal(scan.mock.callCount(), 0);
+
+    directory.children.get('.git').children.get('info').children.delete('exclude');
+    const refreshed = await mountedGit.requestSelectedFolder(root, true, [['status']]);
+    assert.ok(decoder.decode(refreshed.results[0]).includes('local-only/junk'));
+    assert.equal(scan.mock.callCount(), 1);
+  });
+
   await t.test('disk diffs read large tracked files through the worker', async t => {
     const binary = ['asset.bin', new Uint8Array(17 * 1024 * 1024)];
     const committed = await run([...initial.metadata, binary], [

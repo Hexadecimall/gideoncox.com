@@ -98,6 +98,18 @@ static int add_remote(git_repository *repo, const char *name, const char *url)
     return code < 0 ? git_wasi_fail("Adding the Git remote") : 0;
 }
 
+static int ignored_directories(git_repository *repo, int count, char **paths)
+{
+    for (int i = 0; i < count; i++) {
+        int ignored;
+        if (git_ignore_path_is_ignored(&ignored, repo, paths[i]) < 0)
+            return git_wasi_fail("Checking ignored directories");
+        if (ignored)
+            git_wasi_field(paths[i]);
+    }
+    return 0;
+}
+
 static int status(git_repository *repo)
 {
     git_status_options options;
@@ -599,6 +611,8 @@ int main(int argc, char **argv)
             code = git_wasi_fail("Initializing the repository");
     } else if (git_repository_open_ext(&repo, repository_path, GIT_REPOSITORY_OPEN_NO_SEARCH, NULL) < 0) {
         code = git_wasi_fail("Opening the repository");
+    } else if (!strcmp(argv[1], "ignored-directories") && argc > 2) {
+        code = ignored_directories(repo, argc - 2, argv + 2);
     } else if (!strcmp(argv[1], "status") && argc == 2) {
         code = status(repo);
     } else if (!strcmp(argv[1], "head") && argc == 2) {

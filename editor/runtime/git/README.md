@@ -4,6 +4,8 @@ The Git worker uses libgit2 1.9.4 compiled for WASI. Zed passes a repository sna
 
 For a folder opened from disk, the worker reads tracked working files, Git rules, loose objects, pack indexes, and pack data from read-only file snapshots as libgit2 requests them. libgit2 reads pack data in windows of up to 1 MiB. A worker without synchronous file reads uses the bounded 16 MiB copy path. Git reads leave the selected folder’s index and refs untouched.
 
+Status and worktree diffs consult libgit2 before walking ignored directories. Build outputs and dependencies excluded by project ignore rules stay outside the snapshot, while tracked files inside those directories still appear in status and diffs.
+
 Uncommit in a trusted browser-stored project moves the branch back to its parent and restores the commit message in the Git panel. The index and working files keep their contents. Zed asks for confirmation when a remote-tracking branch already contains the commit.
 
 After the first successful use, the browser caches the compressed Git engine by its release hash. A warmed workspace can reopen and use the same engine offline.
