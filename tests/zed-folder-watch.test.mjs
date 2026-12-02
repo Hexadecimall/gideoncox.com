@@ -31,6 +31,22 @@ function fixture() {
   return { originals, root };
 }
 
+test('a picked device file reopens in its active worktree even when mounted twice', async () => {
+  const folders = new LocalFolders();
+  const inside = { kind: 'file', name: 'main.rs' };
+  const outside = { kind: 'file', name: 'main.rs' };
+  const root = { resolve: async file => file === inside ? ['nested', 'main.rs'] : null };
+  const nested = { resolve: async file => file === inside ? ['main.rs'] : null };
+  folders.mounts.set('/outer', root);
+  folders.mounts.set('/inner', nested);
+  assert.equal(await folders.pathForFile(inside, '/inner'), '/inner/main.rs');
+  assert.equal(await folders.pathForFile(inside, '/outer'), '/outer/nested/main.rs');
+  assert.equal(await folders.pathForFile(outside, '/inner'), undefined);
+  nested.resolve = async () => { throw new DOMException('Folder access expired', 'NotAllowedError'); };
+  assert.equal(await folders.pathForFile(inside, '/inner'), '/outer/nested/main.rs');
+  await assert.rejects(folders.pathForFile(outside, '/inner'), { name: 'NotAllowedError' });
+});
+
 test('reselecting a device folder keeps its workspace identity across intervening folders and reloads', async t => {
   const records = new Map();
   let last;

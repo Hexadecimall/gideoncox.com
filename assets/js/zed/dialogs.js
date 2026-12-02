@@ -208,7 +208,24 @@ export function installFileDialogs(zed, host) {
       }
     }
 
-    const selected = await new Promise(resolve => {
+    let selected;
+    if (!directory && host?.folders?.mounts.size && typeof globalThis.showOpenFilePicker === 'function') {
+      let handles;
+      try {
+        handles = await globalThis.showOpenFilePicker({ id: 'zed-project-file' });
+      } catch (error) {
+        if (error.name === 'AbortError') return null;
+        if (error.name !== 'SecurityError') throw error;
+      }
+      if (handles) {
+        const [handle] = handles;
+        if (!handle) return null;
+        const path = await host.folders.pathForFile(handle, host.activeRoot);
+        if (path) return path;
+        selected = [await handle.getFile()];
+      }
+    }
+    selected ??= await new Promise(resolve => {
       const picker = element('input');
       picker.type = 'file';
       picker.hidden = true;

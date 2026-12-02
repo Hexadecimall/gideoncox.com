@@ -95,6 +95,26 @@ export class LocalFolders {
     return select();
   }
 
+  async pathForFile(file, preferredRoot) {
+    if (file.kind !== 'file') return;
+    // A nested folder may also be mounted on its own. Prefer the active
+    // worktree so opening the file reuses its existing tab and settings.
+    const roots = new Set([preferredRoot, ...this.mounts.keys()]);
+    let unavailable;
+    for (const root of roots) {
+      const directory = this.mounts.get(root);
+      if (!directory?.resolve) continue;
+      try {
+        const parts = await directory.resolve(file);
+        if (parts?.length && parts.every(safePart)) return [root, ...parts].join('/');
+      } catch (error) {
+        unavailable ??= error;
+      }
+    }
+    // Import only if every available mount ruled the file out.
+    if (unavailable) throw unavailable;
+  }
+
   async lastSelected() {
     if (!this.available()) return;
     const record = await this.history.rememberedFolder().catch(() => undefined);
