@@ -265,6 +265,26 @@ test('clangd mirrors browser files and preserves ordinary stdio LSP', async cont
   assert.equal(new TextDecoder().decode(messages[2].bytes), 'int x = 4;');
   assert.equal(messages[3].message.method, 'textDocument/didSave');
 
+  const rootStyle = '/home/web/.clang-format';
+  const nestedStyle = '/home/web/src/_clang-format';
+  const rules = new Map([[rootStyle, new TextEncoder().encode('IndentWidth: 3')]]);
+  context.mock.method(zed, 'read_browser_file', async path => {
+    if (path === '/home/web/_clang-format') throw new Error('Permission denied');
+    if (!rules.has(path)) throw new DOMException('Missing file', 'NotFoundError');
+    return rules.get(path);
+  });
+  const formatParams = { textDocument: { uri: 'file:///home/web/src/code.cpp' }, options: {} };
+  const range = { start: { line: 0, character: 0 }, end: { line: 1, character: 0 } };
+  rules.set(nestedStyle, new TextEncoder().encode('IndentWidth: 5'));
+  await host.processWrite(id, lspFrame({ jsonrpc: '2.0', id: 2, method: 'textDocument/rangeFormatting',
+    params: { ...formatParams, range } }));
+  assert.deepEqual(new Map(messages.at(-1).message.formatFiles), new Map([
+    ['/home/web/src/.clang-format', null], [nestedStyle, rules.get(nestedStyle)], [rootStyle, rules.get(rootStyle)],
+  ]));
+  rules.delete(nestedStyle);
+  await host.processWrite(id, lspFrame({ jsonrpc: '2.0', id: 3, method: 'textDocument/formatting', params: formatParams }));
+  assert.equal(new Map(messages.at(-1).message.formatFiles).get(nestedStyle), null);
+
   await host.processKill(id);
   assert.equal((await host.processRead(id)).ended, true);
 });

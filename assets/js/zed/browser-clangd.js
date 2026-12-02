@@ -1,6 +1,6 @@
 import { ClangHeaders } from './clang-headers.js';
 import { CLANGD_VERSION } from '../../../editor/runtime/clangd/sdk-paths.js';
-import { BrowserLanguageServer } from './browser-language-server.js?v=pyright-start-1';
+import { BrowserLanguageServer } from './browser-language-server.js?v=format-rules-1';
 import { versionedAssetResponse } from './wasm-cache.js?v=5';
 import { BUILD_CONFIG } from '../../../editor/runtime/compiler/build-settings.js?v=2';
 
@@ -30,12 +30,13 @@ async function compileClangd() {
 export class BrowserClangd extends BrowserLanguageServer {
   constructor(
     zed,
-    makeWorker = () => new Worker('/editor/runtime/clangd/worker.js?v=sdk-headers-1', { type: 'module' }),
+    makeWorker = () => new Worker('/editor/runtime/clangd/worker.js?v=format-rules-1', { type: 'module' }),
     compile = compileClangd,
   ) {
     let compiled;
     super(zed, {
       command: 'clangd', makeWorker, initializeOptions: { fallbackFlags: flags },
+      formatConfigFiles: ['.clang-format', '_clang-format'],
       async prepareRuntime() {
         // Reuse compiled code, while each project owns its memory and filesystem.
         compiled ??= compile().catch(error => {

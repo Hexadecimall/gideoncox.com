@@ -31,8 +31,10 @@ also reads the browser build's language standards, macros, and include paths
 if the project has no Clang configuration of its own. A worker receives a project
 snapshot of at most 16 MiB, with a 2 MiB limit per file. The editor checks file sizes before copying contents into the snapshot
 and stops walking a selected folder once the snapshot is full. It mirrors saved file
-changes during the session. The editor’s **Format** command uses the project’s
-`.clang-format` or `_clang-format` file when one is present.
+changes during the session. Before formatting a document or selection, the
+worker receives the current `.clang-format` and `_clang-format` files from the
+document’s directory up to the project root. Removing a nested style restores
+the enclosing style.
 
 Go to Definition and Go to Declaration can open the bundled C and C++ headers.
 Clangd maps SDK locations to a versioned read-only worktree. Zed reads header

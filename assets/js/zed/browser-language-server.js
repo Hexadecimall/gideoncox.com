@@ -279,8 +279,13 @@ class BrowserLspProcess {
       if (directory === this.root) break;
     }
     const results = await Promise.allSettled(paths.map(path => readLanguageFile(this.zed, this.root, path)));
-    return results.flatMap((result, index) => result.status === 'fulfilled' && result.value
-      ? [[paths[index], result.value]] : []);
+    // Explicitly missing entries remove rules left behind in a worker snapshot.
+    return results.flatMap((result, index) => {
+      if (result.status === 'fulfilled') return [[paths[index], result.value ?? null]];
+      const error = result.reason;
+      return error?.name === 'NotFoundError' || error?.message === 'File does not exist.'
+        ? [[paths[index], null]] : [];
+    });
   }
 
   write(bytes) {
@@ -303,7 +308,7 @@ class BrowserLspProcess {
           await this.syncFile(params?.textDocument?.uri, params?.text);
         } else if (method === 'workspace/didChangeWatchedFiles') {
           for (const { uri, type } of params?.changes ?? []) await this.syncFile(uri, undefined, type === 3);
-        } else if (method === 'textDocument/formatting' && this.formatConfigFiles) {
+        } else if ((method === 'textDocument/formatting' || method === 'textDocument/rangeFormatting') && this.formatConfigFiles) {
           message.formatFiles = await this.readFormatConfig(params?.textDocument?.uri);
         } else if (method === 'exit') {
           this.close();

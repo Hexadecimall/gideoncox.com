@@ -112,7 +112,13 @@ addEventListener('message', async ({ data }) => {
     if (data.type === 'sdk-file') queryHeader(data, data.port);
     else if (data.type === 'start') await start(data);
     else if (data.type === 'file') updateFile(data.path, data.bytes);
-    else if (data.type === 'lsp') writeStdin(data.message);
+    else if (data.type === 'lsp') {
+      const { formatFiles, ...message } = data.message;
+      if (message.method === 'textDocument/formatting' || message.method === 'textDocument/rangeFormatting') {
+        for (const [path, bytes] of formatFiles ?? []) updateFile(path, bytes);
+      }
+      writeStdin(message);
+    }
   } catch (error) {
     postMessage({ type: 'failed', message: error?.message || String(error) });
   }
