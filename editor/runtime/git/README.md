@@ -2,6 +2,8 @@
 
 The Git worker uses libgit2 1.9.4 compiled for WASI. Zed passes a repository snapshot to the worker and uses the returned Git objects, index, and refs for browser-stored projects. Git metadata is written back only after the requested operation succeeds.
 
+Stage All and Unstage All update consecutive paths in batches. Each batch opens and writes the index once, and reads between batches see the preceding changes.
+
 For a folder opened from disk, the worker reads tracked working files, Git rules, loose objects, pack indexes, and pack data from read-only file snapshots as libgit2 requests them. libgit2 reads pack data in windows of up to 1 MiB. A worker without synchronous file reads uses the bounded 16 MiB copy path. Git reads leave the selected folder’s index and refs untouched.
 
 Status and worktree diffs consult libgit2 before walking ignored directories. Build outputs and dependencies excluded by project ignore rules stay outside the snapshot, while tracked files inside those directories still appear in status and diffs.

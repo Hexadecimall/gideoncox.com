@@ -368,18 +368,10 @@ static int read_tree(git_repository *repo, const char *revision, const char *pat
     return code;
 }
 
-static int stage(git_repository *repo, const char *path, int deleted)
+static int remove_index_path(git_index *index, const char *path)
 {
-    git_index *index = NULL;
-    if (git_repository_index(&index, repo) < 0)
-        return git_wasi_fail("Opening the Git index");
-    int code = deleted ? git_index_remove_bypath(index, path) : git_index_add_bypath(index, path);
-    if (deleted && code == GIT_ENOTFOUND)
-        code = 0;
-    if (code == 0)
-        code = git_index_write(index);
-    git_index_free(index);
-    return code < 0 ? git_wasi_fail("Staging the file") : 0;
+    int code = git_index_remove_bypath(index, path);
+    return code == GIT_ENOTFOUND ? 0 : code;
 }
 
 static int stage_content(git_repository *repo, const char *path, int executable)
@@ -423,20 +415,12 @@ static int stage_content(git_repository *repo, const char *path, int executable)
     return code < 0 ? git_wasi_fail("Staging selected changes") : code;
 }
 
-static int unstage(git_repository *repo, const char *path)
+static int restore_index_path(git_index *index, git_tree *tree, const char *path)
 {
-    git_index *index = NULL;
-    git_object *tree = NULL;
     git_tree_entry *entry = NULL;
-    if (git_repository_index(&index, repo) < 0)
-        return git_wasi_fail("Opening the Git index");
-    int code = git_revparse_single(&tree, repo, "HEAD^{tree}");
-    if (code == 0)
-        code = git_tree_entry_bypath(&entry, (git_tree *)tree, path);
-    if (code == GIT_ENOTFOUND || code == GIT_EUNBORNBRANCH) {
-        code = git_index_remove_bypath(index, path);
-        if (code == GIT_ENOTFOUND)
-            code = 0;
+    int code = tree ? git_tree_entry_bypath(&entry, tree, path) : GIT_ENOTFOUND;
+    if (code == GIT_ENOTFOUND) {
+        code = remove_index_path(index, path);
     } else if (code == 0) {
         git_index_entry baseline = {0};
         baseline.path = path;
@@ -444,12 +428,42 @@ static int unstage(git_repository *repo, const char *path)
         git_oid_cpy(&baseline.id, git_tree_entry_id(entry));
         code = git_index_add(index, &baseline);
     }
+    git_tree_entry_free(entry);
+    return code;
+}
+
+static int update_index(git_repository *repo, int count, char **changes)
+{
+    git_index *index = NULL;
+    git_object *head_tree = NULL;
+    int head_resolved = 0;
+    int code = git_repository_index(&index, repo);
+    for (int i = 0; code == 0 && i < count; i += 2) {
+        const char *operation = changes[i];
+        const char *path = changes[i + 1];
+        if (!strcmp(operation, "stage")) {
+            code = git_index_add_bypath(index, path);
+        } else if (!strcmp(operation, "stage-deletion")) {
+            code = remove_index_path(index, path);
+        } else if (!strcmp(operation, "unstage")) {
+            if (!head_resolved) {
+                code = git_revparse_single(&head_tree, repo, "HEAD^{tree}");
+                if (code == GIT_ENOTFOUND || code == GIT_EUNBORNBRANCH)
+                    code = 0;
+                head_resolved = 1;
+            }
+            if (code == 0)
+                code = restore_index_path(index, (git_tree *)head_tree, path);
+        } else {
+            fputs("Invalid index operation.\n", stderr);
+            code = 1;
+        }
+    }
     if (code == 0)
         code = git_index_write(index);
-    git_tree_entry_free(entry);
-    git_object_free(tree);
+    git_object_free(head_tree);
     git_index_free(index);
-    return code < 0 ? git_wasi_fail("Unstaging the file") : 0;
+    return code < 0 ? git_wasi_fail("Updating the Git index") : code;
 }
 
 static char *signed_message(const char *message, const git_signature *committer)
@@ -686,15 +700,13 @@ int main(int argc, char **argv)
         code = read_blob(repo, argv[2]);
     } else if (!strcmp(argv[1], "resolve") && argc == 3) {
         code = resolve(repo, argv[2]);
-    } else if (!strcmp(argv[1], "stage") && argc == 3) {
-        code = stage(repo, argv[2], 0);
+    } else if (argc == 3 && (!strcmp(argv[1], "stage") || !strcmp(argv[1], "stage-deletion") || !strcmp(argv[1], "unstage"))) {
+        code = update_index(repo, 2, argv + 1);
+    } else if (!strcmp(argv[1], "update-index") && argc >= 4 && argc % 2 == 0) {
+        code = update_index(repo, argc - 2, argv + 2);
     } else if (!strcmp(argv[1], "set-index-text") && argc == 4 &&
         (!strcmp(argv[3], "true") || !strcmp(argv[3], "false"))) {
         code = stage_content(repo, argv[2], !strcmp(argv[3], "true"));
-    } else if (!strcmp(argv[1], "stage-deletion") && argc == 3) {
-        code = stage(repo, argv[2], 1);
-    } else if (!strcmp(argv[1], "unstage") && argc == 3) {
-        code = unstage(repo, argv[2]);
     } else if (!strcmp(argv[1], "commit") && argc >= 5 && argc <= 8) {
         code = commit(repo, argv[2], argv[3], argv[4], argc - 5, argv + 5);
     } else if (!strcmp(argv[1], "stash-list") && argc == 2) {

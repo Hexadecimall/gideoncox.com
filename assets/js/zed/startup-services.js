@@ -5,7 +5,7 @@ import { BrowserPython } from './browser-python.js?v=pyright-start-1';
 import { BrowserClangd } from './browser-clangd.js?v=live-flags-1';
 import { BrowserRust } from './browser-rust.js?v=clippy-save-settings-1';
 import { BrowserRunBridge } from './browser-run.js?v=clippy-save-settings-1';
-import { BrowserGit } from './browser-git.js?v=git-ignore-dirs-1';
+import { BrowserGit } from './browser-git.js?v=git-index-batch-1';
 import { openBrowserDatabase } from './browser-database.js?v=history-1';
 
 async function prepareDatabase(notify) {

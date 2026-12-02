@@ -1,4 +1,4 @@
-import { GitWasiWorktree, MAX_GIT_OUTPUT } from './repository.js?v=git-ignore-dirs-1';
+import { GitWasiWorktree, isIndexChange, MAX_GIT_OUTPUT } from './repository.js?v=git-index-batch-1';
 
 import { loadVersionedModule } from '../compiler/assets.js?v=rustfmt-cache-1';
 
@@ -54,7 +54,22 @@ self.addEventListener('message', async ({ data: { id, entries, operations, input
     const repo = new GitWasiWorktree(await engine, await prepareEntries(entries, mutation), checkout);
     const results = [];
     let outputLength = 0;
-    for (const [operation, ...args] of operations) {
+    for (let i = 0; i < operations.length;) {
+      if (isIndexChange(operations[i])) {
+        const start = i++;
+        // Bound the WASI argument block even for long UTF-8 paths.
+        let bytes = 3 * operations[start][1].length + 16;
+        while (i < operations.length && i - start < 256 && isIndexChange(operations[i])) {
+          const nextBytes = 3 * operations[i][1].length + 16;
+          if (bytes + nextBytes > 65536) break;
+          bytes += nextBytes;
+          i++;
+        }
+        const result = await repo.updateIndex(operations.slice(start, i));
+        for (let n = start; n < i; n++) results.push(result);
+        continue;
+      }
+      const [operation, ...args] = operations[i++];
       const result = await repo.run(operation, args, input);
       outputLength += result?.byteLength ?? 0;
       if (outputLength > MAX_GIT_OUTPUT) throw new Error('Git output exceeded the browser limit.');

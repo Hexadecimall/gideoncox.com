@@ -52,6 +52,13 @@ function isMetadata(path) {
   return path === '.git' || path.startsWith('.git/');
 }
 
+const indexOperations = new Set(['stage', 'stage-deletion', 'unstage']);
+
+export function isIndexChange(operation) {
+  return Array.isArray(operation) && operation.length === 2 && indexOperations.has(operation[0])
+    && validPath(operation[1]) && !isMetadata(operation[1]);
+}
+
 const pathArguments = new Map([
   ['blame-revision', 0], ['blame-buffer', 0],
   ['read-index', 0], ['read-head', 0], ['read-tree', 1], ['stage', 0], ['set-index-text', 0], ['stage-deletion', 0], ['unstage', 0],
@@ -172,6 +179,15 @@ export class GitWasiWorktree {
       || (pathIndex !== undefined && (!validPath(args[pathIndex]) || isMetadata(args[pathIndex])))) {
       throw new Error('Invalid Git arguments.');
     }
+    return this.#execute(operation, args, input);
+  }
+
+  async updateIndex(changes) {
+    if (!changes.length || !changes.every(isIndexChange)) throw new Error('Invalid Git arguments.');
+    return this.#execute('update-index', changes.flat(), null);
+  }
+
+  async #execute(operation, args, input) {
     const stdout = output();
     const stderr = output();
     const stdin = new OpenFile(new File(input ?? [], { readonly: true }));

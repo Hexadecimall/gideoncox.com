@@ -93,6 +93,35 @@ test('the browser Git worker can reopen a repository and preserve its real Git i
   const initialSha = outputs[7].slice(0, -1);
   assert.match(initialSha, /^[a-f0-9]{40}$/);
 
+  await t.test('bulk index changes share an engine and preserve intervening reads', async batch => {
+    const files = Array.from({ length: 96 }, (_, i) => [`files/item ${i}.txt`, encoder.encode(String(i))]);
+    const commands = files.map(([name]) => ['stage', name]);
+    const instantiate = batch.mock.method(WebAssembly, 'instantiate');
+    const staged = await run([...initial.metadata, ...files], commands);
+    assert.equal(instantiate.mock.callCount(), 1);
+    assert.equal(staged.results.length, files.length);
+    assert.ok(staged.results.every(result => result instanceof Uint8Array && !result.length));
+
+    const repeated = Array.from({ length: 257 }, () => ['unstage', files[0][0]]);
+    const acrossBatches = await run(staged.metadata, [...repeated, ['read-index', files[0][0]]]);
+    assert.equal(instantiate.mock.callCount(), 4);
+    assert.equal(acrossBatches.results.length, repeated.length + 1);
+    assert.equal(acrossBatches.results.at(-1), null);
+
+    const changed = await run(staged.metadata, [
+      ['stage-deletion', path], ['unstage', files[0][0]], ['read-index', path],
+      ['unstage', path], ['read-index', path], ['read-index', files[0][0]], ['read-index', files[95][0]],
+    ]);
+    assert.deepEqual(changed.results.map(bytes => bytes && decoder.decode(bytes)), ['', '', null, '', 'one\n', null, '95']);
+
+    for (const invalid of [['stage', '.git/index'], ['unstage', '../escape'], ['stage', path, 'extra']]) {
+      await assert.rejects(run(staged.metadata, [['unstage', files[0][0]], invalid]), /Invalid Git arguments/);
+    }
+    await assert.rejects(run(staged.metadata, [['unstage', files[0][0]], ['stage', 'missing.txt']]));
+    const intact = await run(staged.metadata, [['read-index', files[0][0]]]);
+    assert.equal(decoder.decode(intact.results[0]), '0');
+  });
+
   async function defaultBranches(entries) {
     const result = await run(entries, [['default-branch', 'false'], ['default-branch', 'true']]);
     assert.equal(result.metadata, null);
