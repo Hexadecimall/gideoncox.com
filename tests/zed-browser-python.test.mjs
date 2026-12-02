@@ -18,6 +18,53 @@ test('LSP frames preserve split Unicode bytes and multiple messages', () => {
   assert.deepEqual(reader.push(tail), [first, next]);
 });
 
+test('Pyright queues WebKit startup, retries one opaque failure, and releases the next server', async t => {
+  t.mock.method(globalThis.navigator, 'userAgent', () => 'AppleWebKit/605.1 Mobile', { getter: true });
+  Object.defineProperty(globalThis.navigator, 'serviceWorker', { configurable: true, value: { controller: {} } });
+  t.after(() => { delete globalThis.navigator.serviceWorker; });
+  const workers = [];
+  const writes = [];
+  const python = new BrowserPython({ list_browser_paths: async () => '[]' }, () => {
+    const worker = new EventTarget();
+    worker.postMessage = message => writes.push([worker, message]);
+    worker.terminate = () => { worker.stopped = true; };
+    workers.push(worker);
+    return worker;
+  }, async () => ({}));
+  t.after(() => python.close());
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const open = async name => (await python.processOpen({ command: 'zed-browser-pyright', cwd: '/home/web/' + name })).id;
+  const first = await open('first');
+  const cancelled = await open('cancelled');
+  const last = await open('last');
+  await python.processClose(cancelled);
+  const init = lspFrame({ jsonrpc: '2.0', id: 17, method: 'initialize', params: { rootUri: 'file:///home/web/first' } });
+  const pending = python.processWrite(first, init);
+  const ready = worker => worker.dispatchEvent(new MessageEvent('message', { data: { type: 'pyright/ready' } }));
+  const fail = worker => worker.dispatchEvent(new Event('error', { cancelable: true }));
+
+  assert.equal(workers.length, 1);
+  fail(workers[0]);
+  assert.equal(workers.length, 2);
+  assert.equal(workers[0].stopped, true);
+  ready(workers[0]);
+  await tick();
+  assert.equal(writes.some(([, m]) => m.id === 17), false);
+  ready(workers[1]);
+  await pending;
+  await tick();
+  assert.deepEqual(writes.filter(([, m]) => m.id === 17).map(([worker]) => worker), [workers[1]]);
+  assert.equal(workers.length, 3);
+  fail(workers[2]);
+  fail(workers[3]);
+  const failed = await python.processRead(last);
+  assert.equal(failed.exitCode, 1);
+  assert.match(new TextDecoder().decode(failed.stderr), /Pyright could not load its worker/);
+  fail(workers[1]); // A failure after initialization cannot replay the document stream.
+  assert.equal((await python.processRead(first)).ended, true);
+  assert.equal(workers.length, 4);
+});
+
 test('browser Pyright resolves project imports and returns core LSP results', { timeout: 20_000 }, async context => {
   const encode = new TextEncoder();
   const root = '/home/web/sample';
@@ -41,7 +88,7 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
   const ruff = new URL('../assets/vendor/ruff/0.17.6-project-1/ruff_wasm_bg.wasm', import.meta.url);
   const diskWrites = [];
   const makeWorker = () => {
-    const worker = new WorkerHost(new URL('pyright.worker.js', vendor));
+    const worker = new WorkerHost(new URL('./fixtures/pyright-classic-worker.mjs', import.meta.url));
     const post = worker.postMessage.bind(worker);
     worker.postMessage = message => {
       if (message.method?.startsWith('pyright/')) diskWrites.push(message);

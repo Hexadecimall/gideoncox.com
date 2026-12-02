@@ -1,11 +1,12 @@
 import { isBrowserProject } from './paths.js?v=local-folders-1';
-import { isLanguageProject, projectFiles, readLanguageFile } from './browser-language-server.js?v=lsp-start-retry-1';
+import { isLanguageProject, projectFiles, readLanguageFile } from './browser-language-server.js?v=pyright-start-1';
+import { startLanguageWorker } from './language-worker-startup.js';
 import { joinBytes, LspFrames, lspFrame } from './lsp-stream.js';
 import { applyDocumentChanges, documentReplacement, formatPython } from './python-format.js?v=ruff-paths-1';
 import { PYRIGHT_VERSION as VERSION, PythonStubs, translateStubUris } from './python-stubs.js';
 
 const VENDOR = new URL('../../vendor/pyright/', import.meta.url);
-const WORKER = `/editor/runtime/python/pyright-worker.js?v=${VERSION}-1`;
+const WORKER = `/editor/runtime/python/pyright-worker.js?v=${VERSION}-ready-1`;
 const COMMAND = 'zed-browser-pyright';
 const MAX_OUTPUT = 24 * 1024 * 1024;
 const MAX_SESSIONS = 4;
@@ -48,9 +49,9 @@ function filePath(uri) {
 }
 
 class PyrightProcess {
-  constructor(zed, worker, typeshed, root, format) {
+  constructor(zed, makeWorker, typeshed, root, format) {
     this.zed = zed;
-    this.worker = worker;
+    this.makeWorker = makeWorker;
     this.typeshed = typeshed;
     this.root = root;
     this.format = format;
@@ -63,8 +64,32 @@ class PyrightProcess {
     this.error = new Uint8Array();
     this.exitCode = null;
     this.reader = null;
+    this.ready = new Promise(resolve => { this.finishStarting = resolve; });
+  }
+
+  start() {
+    startLanguageWorker(() => {
+      if (this.exitCode !== null) return;
+      this.startTimer = setTimeout(() => this.close(1, 'Pyright timed out while starting.'), 90000);
+      try { this.launchWorker(true); }
+      catch (error) { this.close(1, error.message); }
+      return this.ready;
+    });
+  }
+
+  launchWorker(canRetry) {
+    const worker = this.makeWorker();
+    this.worker = worker;
+    let booted = false;
     worker.addEventListener('message', ({ data }) => {
-      if (this.exitCode !== null || data?.jsonrpc !== '2.0') return;
+      if (this.exitCode !== null || this.worker !== worker) return;
+      if (data?.type === 'pyright/ready') {
+        booted = true;
+        clearTimeout(this.startTimer);
+        this.finishStarting(true);
+        return;
+      }
+      if (data?.jsonrpc !== '2.0') return;
       try {
         if (data.method === 'workspace/configuration') {
           // Pyright sends an empty scope URI for the default workspace.
@@ -93,9 +118,18 @@ class PyrightProcess {
     });
     worker.addEventListener('error', event => {
       event.preventDefault();
-      this.close(1, event.message || 'Python language server failed to start.');
+      if (this.exitCode !== null || this.worker !== worker) return;
+      if (!event.message && !booted && canRetry) {
+        worker.terminate();
+        try { this.launchWorker(false); }
+        catch (error) { this.close(1, error.message); }
+        return;
+      }
+      this.close(1, event.message || (booted ? 'The Pyright worker stopped.' : 'Pyright could not load its worker.'));
     });
-    worker.addEventListener('messageerror', () => this.close(1, 'Python worker sent an invalid message.'));
+    worker.addEventListener('messageerror', () => {
+      if (this.worker === worker) this.close(1, 'Pyright worker sent an invalid message.');
+    });
     worker.postMessage({ type: 'browser/boot', mode: 'foreground' });
   }
 
@@ -230,6 +264,7 @@ class PyrightProcess {
   }
 
   async handleMessages(messages) {
+    if (!await this.ready) throw new Error(this.failure || 'Python language server stopped.');
     for (const message of messages) {
       if (this.exitCode !== null) throw new Error('Python language server stopped.');
       translateStubUris(message, false);
@@ -284,7 +319,10 @@ class PyrightProcess {
     if (this.exitCode !== null) return;
     this.exitCode = code;
     this.error = new TextEncoder().encode(message);
-    this.worker.terminate();
+    this.failure = message;
+    clearTimeout(this.startTimer);
+    this.finishStarting(false);
+    this.worker?.terminate();
     this.reader?.();
   }
 }
@@ -309,7 +347,9 @@ export class BrowserPython {
     if (!this.accepts(options)) throw new Error('The Python worker opens browser files only.');
     if (this.running.size >= MAX_SESSIONS) throw new Error('Too many Python projects are open.');
     const id = 'browser-python:' + crypto.randomUUID();
-    this.running.set(id, new PyrightProcess(this.zed, this.makeWorker(), this.typeshed, options.cwd, this.format));
+    const process = new PyrightProcess(this.zed, this.makeWorker, this.typeshed, options.cwd, this.format);
+    this.running.set(id, process);
+    process.start();
     return { id, pid: 0 };
   }
 

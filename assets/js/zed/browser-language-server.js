@@ -1,4 +1,5 @@
 import { isBrowserProject } from './paths.js?v=local-folders-1';
+import { startLanguageWorker } from './language-worker-startup.js';
 import { joinBytes, LspFrames, lspFrame } from './lsp-stream.js';
 
 const MAX_FILE = 2 * 1024 * 1024;
@@ -7,19 +8,6 @@ const MAX_OUTPUT = 24 * 1024 * 1024;
 const MAX_PROJECT_FILES = 4000;
 const READ_BATCH = 16;
 const encoder = new TextEncoder();
-let webKitStartup = Promise.resolve();
-
-function startWorker(start) {
-  const agent = globalThis.navigator?.userAgent ?? '';
-  const appleWebKit = /AppleWebKit\//.test(agent) && !/\b(?:Chromium|Chrome|Edg|OPR)\//.test(agent);
-  if (!appleWebKit || !globalThis.navigator?.serviceWorker?.controller) return start();
-  // WebKit can fail concurrent module-worker loads under the isolation service worker.
-  // Queue initialization only. Servers process LSP requests independently afterward.
-  const startup = webKitStartup.then(start);
-  webKitStartup = startup.catch(() => {});
-  return startup;
-}
-
 export function isLanguageProject(path) {
   return isBrowserProject(path) || Boolean(globalThis.zedLocalFolders?.rootFor(path));
 }
@@ -234,7 +222,7 @@ class BrowserLspProcess {
   }
 
   start(prepareRuntime) {
-    return startWorker(() => {
+    return startLanguageWorker(() => {
       if (this.exitCode !== null) return;
       // Waiting for a WebKit startup slot is independent of this server's startup budget.
       this.startTimer = setTimeout(() => this.close(1, `${this.command} timed out while starting.`), 90000);
