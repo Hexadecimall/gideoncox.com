@@ -139,6 +139,28 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
       range: { start: { line: 0, character: 0 }, end: { line: 1, character: 18 } },
       newText: 'message = "hi 🐍"\nprint(message)\n',
     }]);
+    const stdlibUri = 'file://' + root + '/library.py';
+    await send({ method: 'textDocument/didOpen', params: {
+      textDocument: { uri: stdlibUri, languageId: 'python', version: 1, text: 'from json import dumps\ndumps(3)\n' },
+    } });
+    const definition = async (id, uri, line, character) => {
+      await send({ id, method: 'textDocument/definition', params: { textDocument: { uri }, position: { line, character } } });
+      const [target] = await reply(id);
+      return target.targetUri ?? target.uri;
+    };
+    const jsonUri = await definition(9, stdlibUri, 1, 2);
+    const path = new URL(jsonUri).pathname;
+    assert.match(path, /^\/browser-folders\/pyright-[^/]+\/stdlib\/json\/__init__\.pyi$/);
+    const text = new TextDecoder().decode(await python.stubFiles.fs('read', { path }));
+    assert.match(text, /def dumps\(/);
+    const line = text.split('\n').findIndex(line => line.startsWith('from typing import'));
+    const typingUri = await definition(10, jsonUri, line, 6);
+    assert.ok(typingUri.endsWith('/stdlib/typing.pyi'));
+    assert.equal((await python.stubFiles.fs('metadata', { path })).is_writable, false);
+    await assert.rejects(python.stubFiles.fs('write', { path }), /read-only/);
+    const parent = path.slice(0, path.lastIndexOf('/'));
+    assert.ok((await python.stubFiles.fs('read_dir', { path: parent })).includes(path));
+    assert.equal(await python.stubFiles.fs('metadata', { path: parent + '/../builtins.pyi' }), null);
     await send({ id: 7, method: 'shutdown', params: null });
     await reply(7);
     await send({ method: 'exit', params: null });

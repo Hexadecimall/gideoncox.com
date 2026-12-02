@@ -1,3 +1,4 @@
+import { isPythonStubPath } from './python-stubs.js';
 import { isSdkPath } from '../../../editor/runtime/clangd/sdk-paths.js';
 import { isBrowserProject } from './paths.js?v=local-folders-1';
 import { isDevicePath, LocalFolders } from './local-folders.js?v=device-file-1';
@@ -205,6 +206,11 @@ export function installNativeHost(transport, ...browserServices) {
         return { paths };
       }
       const source = args.path ?? args.source;
+      if (isPythonStubPath(source) || isPythonStubPath(args.target)) {
+        const stubs = browserServices.find(service => service.stubFiles)?.stubFiles;
+        if (!stubs) throw new Error('Python standard library stubs are unavailable.');
+        return stubs.fs(operation, args);
+      }
       if (isSdkPath(source) || isSdkPath(args.target)) {
         const headers = browserServices.find(service => service.sdkFiles)?.sdkFiles;
         if (!headers) throw new Error('Clang SDK headers are unavailable.');
