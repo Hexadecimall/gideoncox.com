@@ -724,6 +724,41 @@ test('the browser Git worker can reopen a repository and preserve its real Git i
   assert.ok(reads.includes('generated/.gitignore'));
   assert.ok(!reads.includes('generated/ignored.bin') && !reads.includes('untracked.txt'));
 
+  await t.test('disk diffs read large tracked files through the worker', async t => {
+    const binary = ['asset.bin', new Uint8Array(17 * 1024 * 1024)];
+    const committed = await run([...initial.metadata, binary], [
+      ['stage', binary[0]], ['commit', ...identity, 'Add binary asset'],
+    ]);
+    const edited = [path, encoder.encode('edited text\n')];
+    const files = new Map([...committed.metadata, binary, edited, ignored]);
+    const root = await folders.mount(folderFixture(files, []));
+    const snapshot = await folders.gitSnapshot(root, true);
+    const asset = new Map(snapshot).get(binary[0]);
+    assert.ok(asset instanceof Blob);
+    assert.equal(asset.size, binary[1].length);
+    const queries = [['status'], ['diff', 'index-worktree']];
+    await assert.rejects(run(snapshot, queries), /cannot read large Git repositories incrementally/);
+
+    let assetReads = 0;
+    globalThis.FileReaderSync = class {
+      readAsArrayBuffer(range) { return range; }
+    };
+    t.after(() => { delete globalThis.FileReaderSync; });
+    for (const [name, file] of snapshot) {
+      if (!(file instanceof Blob)) continue;
+      t.mock.method(file, 'slice', (start, end) => {
+        if (name === binary[0]) assetReads++;
+        return files.get(name).slice(start, end).buffer;
+      });
+    }
+    const { results } = await run(snapshot, queries);
+    assert.ok(assetReads > 0);
+    assert.ok(decoder.decode(results[0]).includes(path));
+    assert.ok(!decoder.decode(results[0]).includes(binary[0]));
+    assert.match(decoder.decode(results[1]), /\+edited text/);
+    await assert.rejects(run(snapshot, [['stage', path]]), /read-only/);
+  });
+
   await t.test('branch comparisons use the common ancestor and include tracked worktree edits', async () => {
     const file = (name, contents) => [name, encoder.encode(contents)];
     const baseOnly = file('main-only.txt', 'only on main\n');

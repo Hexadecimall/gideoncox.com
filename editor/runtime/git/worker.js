@@ -1,4 +1,4 @@
-import { GitWasiWorktree, MAX_GIT_OUTPUT } from './repository.js?v=disk-git-1';
+import { GitWasiWorktree, MAX_GIT_OUTPUT } from './repository.js?v=worktree-files-1';
 
 import { loadVersionedModule } from '../compiler/assets.js?v=rustfmt-cache-1';
 
@@ -26,10 +26,10 @@ const MAX_GIT_INPUT = 16 * 1024 * 1024;
 // original snapshot budget when the WASI host cannot read directly from disk.
 async function prepareEntries(entries, mutation) {
   if (!entries.some(([, value]) => value instanceof Blob)) return entries;
-  if (mutation) throw new Error('Disk-backed Git objects are read-only.');
+  if (mutation) throw new Error('Disk-backed Git files are read-only.');
   if (typeof FileReaderSync === 'function') return entries;
   const size = entries.reduce((sum, [, value]) => sum + (value?.size ?? value?.byteLength ?? 0), 0);
-  if (size > MAX_GIT_INPUT) throw new Error('This browser cannot read large Git object stores incrementally.');
+  if (size > MAX_GIT_INPUT) throw new Error('This browser cannot read large Git repositories incrementally.');
   const result = [];
   for (const [name, value] of entries) {
     result.push([name, value instanceof Blob ? new Uint8Array(await value.arrayBuffer()) : value]);

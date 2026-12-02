@@ -384,11 +384,10 @@ export class LocalFolders {
             const entry = await this.entry(`${path}/${name}`);
             if (entry?.kind !== 'file') continue;
             const file = await entry.getFile();
-            bytes += file.size;
-            if (bytes > MAX_GIT_SNAPSHOT_BYTES || snapshot.length >= MAX_GIT_ENTRIES) {
+            if (snapshot.length >= MAX_GIT_ENTRIES) {
               throw new Error('The repository exceeds the browser Git snapshot limit.');
             }
-            snapshot.push([name, new Uint8Array(await file.arrayBuffer())]);
+            snapshot.push([name, file]);
           }
           continue;
         }
@@ -422,7 +421,7 @@ export class LocalFolders {
         if (name === '.git/objects/info/alternates' && file.size) {
           throw new Error('Git object stores outside the selected repository are unavailable.');
         }
-        if (DISK_GIT_OBJECT.test(name)) {
+        if (worktree || DISK_GIT_OBJECT.test(name)) {
           snapshot.push([name, file]);
           continue;
         }
