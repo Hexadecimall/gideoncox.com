@@ -9,7 +9,14 @@ const WORKER = `/editor/runtime/python/pyright-worker.js?v=${VERSION}-1`;
 const COMMAND = 'zed-browser-pyright';
 const MAX_OUTPUT = 24 * 1024 * 1024;
 const MAX_SESSIONS = 4;
+const SYNC_BATCH = 16;
 const textDecoder = new TextDecoder();
+const textEncoder = new TextEncoder();
+
+async function contentDigest(bytes) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return String.fromCharCode(...new Uint8Array(digest));
+}
 
 let stdlib;
 function loadTypeshed() {
@@ -48,6 +55,8 @@ class PyrightProcess {
     this.root = root;
     this.format = format;
     this.documents = new Map();
+    this.diskDigests = new Map();
+    this.writeQueue = Promise.resolve();
     this.input = new LspFrames();
     this.output = [];
     this.outputLength = 0;
@@ -63,6 +72,16 @@ class PyrightProcess {
           for (const item of data.params.items) {
             try { new URL(item.scopeUri); }
             catch { item.scopeUri = this.rootUri; }
+          }
+        }
+        if (data.method === 'client/registerCapability' && this.relativeWatchers) {
+          for (const registration of data.params.registrations) {
+            if (registration.method !== 'workspace/didChangeWatchedFiles') continue;
+            for (const watcher of registration.registerOptions.watchers) {
+              if (typeof watcher.globPattern === 'string' && !watcher.globPattern.startsWith('/')) {
+                watcher.globPattern = { baseUri: this.rootUri, pattern: watcher.globPattern };
+              }
+            }
           }
         }
         if (data.id === this.initializeId && data.result?.capabilities) {
@@ -131,26 +150,85 @@ class PyrightProcess {
     if (this.exitCode === null) this.worker.postMessage(message);
   }
 
-  updateFile(uri, text) {
-    this.send({ jsonrpc: '2.0', method: 'pyright/createFile', params: { uri, text } });
-  }
-
-  async updateSavedFile(uri, text) {
-    const path = filePath(uri);
-    if (!path || !path.startsWith(this.root + '/')) return;
-    if (typeof text !== 'string') {
-      try {
-        const bytes = await readLanguageFile(this.zed, this.root, path);
-        if (!bytes) return;
-        text = textDecoder.decode(bytes);
-      } catch { return; }
+  async initialFiles(snapshot) {
+    const files = Object.create(null);
+    for (let offset = 0; offset < snapshot.length; offset += SYNC_BATCH) {
+      await Promise.all(snapshot.slice(offset, offset + SYNC_BATCH).map(async ([path, bytes]) => {
+        this.diskDigests.set(path, await contentDigest(bytes));
+        files[path] = textDecoder.decode(bytes);
+      }));
     }
-    this.updateFile(uri, text);
+    return files;
   }
 
-  async write(bytes) {
-    if (this.exitCode !== null) throw new Error('Python language server stopped.');
-    for (const message of this.input.push(bytes)) {
+  async changedFile(uri, path, text) {
+    let bytes;
+    if (typeof text === 'string') {
+      bytes = textEncoder.encode(text);
+    } else {
+      try { bytes = await readLanguageFile(this.zed, this.root, path); }
+      catch { return; } // A watched file can disappear before the read.
+      if (!bytes) return;
+    }
+    const digest = await contentDigest(bytes);
+    if (this.diskDigests.get(path) === digest) return;
+    this.diskDigests.set(path, digest);
+    return { uri, text: text ?? textDecoder.decode(bytes) };
+  }
+
+  async syncDocument(uri, text) {
+    const path = filePath(uri);
+    if (!path?.startsWith(this.root + '/')) return;
+    const file = await this.changedFile(uri, path, text);
+    if (file) this.send({ jsonrpc: '2.0', method: 'pyright/createFile', params: file });
+  }
+
+  async syncWatchedFiles(changes) {
+    const latest = new Map();
+    let projectFilesChanged = false;
+    for (const change of changes) {
+      const path = filePath(change.uri);
+      if (path?.startsWith(this.root + '/')) latest.set(path, change);
+    }
+    const pending = [];
+    const flush = async () => {
+      const files = (await Promise.all(pending)).filter(Boolean);
+      pending.length = 0;
+      // The worker takes one positional JSON-RPC argument containing the file list.
+      if (files.length) this.send({ jsonrpc: '2.0', method: 'pyright/createFiles', params: [files] });
+    };
+    for (const [path, { uri, type }] of latest) {
+      if (type === 3) {
+        if (this.diskDigests.delete(path)) {
+          projectFilesChanged = true;
+          this.send({ jsonrpc: '2.0', method: 'pyright/deleteFile', params: { uri } });
+        }
+      } else {
+        const known = this.diskDigests.has(path);
+        pending.push(this.changedFile(uri, path).then(file => {
+          if ((!known && file) || (type === 1 && this.diskDigests.has(path))) projectFilesChanged = true;
+          return file;
+        }));
+        if (pending.length === SYNC_BATCH) await flush();
+      }
+    }
+    if (pending.length) await flush();
+    if (projectFilesChanged) {
+      // Pyright's browser filesystem has no native watcher. Refresh its list of
+      // tracked sources so project-wide operations include unopened new files.
+      this.send({ jsonrpc: '2.0', method: 'workspace/didChangeConfiguration', params: { settings: null } });
+    }
+  }
+
+  write(bytes) {
+    const messages = this.input.push(bytes);
+    this.writeQueue = this.writeQueue.then(() => this.handleMessages(messages));
+    return this.writeQueue;
+  }
+
+  async handleMessages(messages) {
+    for (const message of messages) {
+      if (this.exitCode !== null) throw new Error('Python language server stopped.');
       translateStubUris(message, false);
       const { method, params } = message;
       if (method === 'initialize') {
@@ -158,8 +236,9 @@ class PyrightProcess {
         const [stubs, bytes] = await Promise.all([
           this.typeshed(), projectFiles(this.zed, this.root, isPythonInput, () => this.exitCode === null),
         ]);
-        const files = Object.fromEntries(bytes.map(([path, source]) => [path, textDecoder.decode(source)]));
+        const files = await this.initialFiles(bytes);
         this.rootUri = params.rootUri;
+        this.relativeWatchers = params.capabilities?.workspace?.didChangeWatchedFiles?.relativePatternSupport;
         // Each worker owns one virtual project. The pinned worker waits
         // indefinitely for named workspace folders to finish initialization.
         message.params = {
@@ -175,7 +254,7 @@ class PyrightProcess {
         continue;
       } else if (method === 'textDocument/didOpen' && filePath(params?.textDocument?.uri)) {
         this.documents.set(params.textDocument.uri, params.textDocument.text);
-        this.updateFile(params.textDocument.uri, params.textDocument.text);
+        await this.syncDocument(params.textDocument.uri, params.textDocument.text);
       } else if (method === 'textDocument/didChange') {
         const uri = params.textDocument.uri;
         if (this.documents.has(uri)) {
@@ -187,13 +266,9 @@ class PyrightProcess {
         this.formatDocument(message.id, params).catch(error => this.close(1, error.message));
         continue;
       } else if (method === 'textDocument/didSave') {
-        await this.updateSavedFile(params?.textDocument?.uri, params?.text);
+        await this.syncDocument(params?.textDocument?.uri, params?.text);
       } else if (method === 'workspace/didChangeWatchedFiles') {
-        for (const { uri, type } of params?.changes ?? []) {
-          if (!filePath(uri)) continue;
-          if (type === 3) this.send({ jsonrpc: '2.0', method: 'pyright/deleteFile', params: { uri } });
-          else await this.updateSavedFile(uri);
-        }
+        await this.syncWatchedFiles(params?.changes ?? []);
       } else if (method === 'exit') {
         this.close();
         return;

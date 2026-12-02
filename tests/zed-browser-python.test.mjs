@@ -34,7 +34,17 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
   };
   const vendor = new URL('../assets/vendor/pyright/', import.meta.url);
   const ruff = new URL('../assets/vendor/ruff/ruff_wasm_bg.wasm', import.meta.url);
-  const python = new BrowserPython(fs, () => new WorkerHost(new URL('pyright.worker.js', vendor)),
+  const diskWrites = [];
+  const makeWorker = () => {
+    const worker = new WorkerHost(new URL('pyright.worker.js', vendor));
+    const post = worker.postMessage.bind(worker);
+    worker.postMessage = message => {
+      if (message.method?.startsWith('pyright/')) diskWrites.push(message);
+      post(message);
+    };
+    return worker;
+  };
+  const python = new BrowserPython(fs, makeWorker,
     async () => JSON.parse(await readFile(new URL('typeshed-stdlib.json', vendor), 'utf8')),
     async (text, options) => {
       initSync({ module: await readFile(ruff) });
@@ -65,6 +75,13 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
         if (typeof message.method === 'string' && message.id !== undefined) {
           if (message.method === 'workspace/configuration') {
             assert.ok(message.params.items.every(item => item.scopeUri === 'file://' + root));
+          }
+          if (message.method === 'client/registerCapability') {
+            for (const registration of message.params.registrations) {
+              if (registration.method !== 'workspace/didChangeWatchedFiles') continue;
+              assert.ok(registration.registerOptions.watchers.some(watcher =>
+                watcher.globPattern.baseUri === 'file://' + root && watcher.globPattern.pattern === '**'));
+            }
           }
           const response = message.method === 'workspace/configuration'
             ? message.params.items.map(() => null) : null;
@@ -161,6 +178,33 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
     const parent = path.slice(0, path.lastIndexOf('/'));
     assert.ok((await python.stubFiles.fs('read_dir', { path: parent })).includes(path));
     assert.equal(await python.stubFiles.fs('metadata', { path: parent + '/../builtins.pyi' }), null);
+    // A rescan can report unchanged files alongside a new, unopened importer.
+    const late = root + '/consumer.py';
+    const original = contents.get(helper);
+    contents.set(helper, original.replace(/int/g, 'str'));
+    contents.set(late, 'from helpers import calculate\ncalculate("hi")\n');
+    const watched = (path, type) => ({ uri: 'file://' + path, type });
+    const sync = changes => send({ method: 'workspace/didChangeWatchedFiles', params: { changes } });
+    diskWrites.length = 0;
+    await sync([watched(source, 2), watched(helper, 2), watched(late, 1), watched(helper, 2)]);
+    assert.deepEqual(diskWrites.map(({ method, params }) => [method, params[0].map(file => file.uri)]),
+      [['pyright/createFiles', ['file://' + helper, 'file://' + late]]]);
+    await send({ method: 'textDocument/didChange', params: { textDocument: { uri, version: 4 },
+      contentChanges: [{ text: contents.get(source) }] } });
+    await send({ id: 11, method: 'textDocument/hover', params });
+    assert.match(JSON.stringify(await reply(11)), /n: str/);
+    await send({ id: 12, method: 'textDocument/rename', params: { ...params, newName: 'compute' } });
+    const locations = JSON.stringify(await reply(12));
+    assert.match(locations, /consumer\.py/);
+    assert.match(locations, /helpers\.py/);
+    await sync([watched(helper, 2), watched(late, 2), watched(root + '/missing.py', 3)]);
+    assert.equal(diskWrites.length, 1);
+    contents.delete(late);
+    await sync([watched(late, 3), watched(late, 3)]);
+    assert.deepEqual(diskWrites.slice(1).map(({ method, params }) => [method, params.uri]),
+      [['pyright/deleteFile', 'file://' + late]]);
+    await send({ id: 13, method: 'textDocument/rename', params: { ...params, newName: 'compute' } });
+    assert.doesNotMatch(JSON.stringify(await reply(13)), /consumer\.py/);
     await send({ id: 7, method: 'shutdown', params: null });
     await reply(7);
     await send({ method: 'exit', params: null });
