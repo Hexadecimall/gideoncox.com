@@ -10,7 +10,7 @@ const PROGRAMS = new Map([
   ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=clang-source-links-1',
     targets: CLANG_TARGETS }],
   ['browser-zig', { label: 'Zig', worker: '/editor/runtime/compiler/worker.js?v=6', targets: ['wasi'] }],
-  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-bench-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test', 'cargo-bench'] }],
+  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-info-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test', 'cargo-bench'] }],
 ]);
 const SESSION_PREFIX = 'browser-run:';
 const MAX_FILE = 2 * 1024 * 1024;
@@ -245,10 +245,10 @@ export class BrowserRunBridge {
   }
 
   async openCargo({ root, cwd, script, action, programArgs }) {
-    const targets = { build: 'cargo-build', check: 'cargo-check', tree: 'cargo-tree', metadata: 'cargo-metadata', fetch: 'cargo-fetch', update: 'cargo-update',
+    const targets = { build: 'cargo-build', check: 'cargo-check', tree: 'cargo-tree', info: 'cargo-info', metadata: 'cargo-metadata', fetch: 'cargo-fetch', update: 'cargo-update',
       'locate-project': 'cargo-locate-project', pkgid: 'cargo-pkgid',
       'generate-lockfile': 'cargo-generate-lockfile', run: 'cargo-run', test: 'cargo-test', bench: 'cargo-bench', clippy: 'clippy', add: 'cargo-add', remove: 'cargo-remove' };
-    const source = await readProjectFile(this.zed, script);
+    const source = script === undefined ? undefined : await readProjectFile(this.zed, script);
     return this.start({
       root, cwd: root, script, source, command: 'browser-rust', target: targets[action],
       programArgs, cargoDirectory: cwd,
@@ -305,8 +305,9 @@ export class BrowserRunBridge {
     if (!globalThis.crossOriginIsolated) throw new Error('Open the top-level Zed page to run browser tasks.');
     const executeWasi = command === 'browser-wasi';
     const compiling = !executeWasi && command !== 'browser-python';
-    const interpreterOnly = command === 'browser-python' && Array.isArray(pythonArgv) && script === undefined;
-    if (!isLanguageProject(root) || (!interpreterOnly && (!projectPath(script, root) || !source))
+    const withoutFile = script === undefined && ((command === 'browser-python' && Array.isArray(pythonArgv))
+      || (command === 'browser-rust' && target === 'cargo-info'));
+    if (!isLanguageProject(root) || (!withoutFile && (!projectPath(script, root) || !source))
       || (!executeWasi && source?.byteLength > MAX_FILE)) throw new Error('The file is outside the browser project or too large.');
     const program = PROGRAMS.get(command);
     if (compiling && this.backgroundClippy) {
@@ -330,7 +331,7 @@ export class BrowserRunBridge {
       saveCargoDependencyEdit(this.zed, root, manifests, lock));
     const exitLabel = {
       'cargo-test': 'Test exit code', 'cargo-bench': 'Bench exit code', 'cargo-check': 'Check exit code', 'cargo-tree': 'Cargo exit code', 'cargo-metadata': 'Cargo exit code',
-      'cargo-locate-project': 'Cargo exit code', 'cargo-pkgid': 'Cargo exit code',
+      'cargo-info': 'Cargo exit code', 'cargo-locate-project': 'Cargo exit code', 'cargo-pkgid': 'Cargo exit code',
       'cargo-generate-lockfile': 'Cargo exit code', 'cargo-fetch': 'Cargo exit code', 'cargo-update': 'Cargo exit code', 'cargo-add': 'Cargo exit code', 'cargo-remove': 'Cargo exit code',
     }[target] ?? 'Build exit code';
     const onArtifact = data => {

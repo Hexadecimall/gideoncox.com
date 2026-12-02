@@ -2,7 +2,7 @@ import { LineBuffer } from '../terminal/line-buffer.js';
 import { joinBytes } from './lsp-stream.js';
 import { isBrowserProject } from './paths.js';
 
-const WORKER = '/editor/runtime/ark/worker.js?v=python-cli-1';
+const WORKER = '/editor/runtime/ark/worker.js?v=cargo-info-1';
 const SESSION_PREFIX = 'browser-shell:';
 const LINE_LIMIT = 16_384;
 const encoder = new TextEncoder();
@@ -190,7 +190,7 @@ class BrowserShellProcess {
   async openCargo({ action, programArgs }) {
     const { root } = this.mount;
     const { selectCargoManifest, CargoManifestError } = await import('../../../editor/runtime/compiler/cargo-dependencies.js?v=cargo-config-1');
-    const selected = selectCargoManifest(action, programArgs, root, this.cwd);
+    const selected = action === 'info' ? { programArgs } : selectCargoManifest(action, programArgs, root, this.cwd);
     if (selected.script) {
       const [kind] = await this.project.fs(root, 'metadata', [selected.script]);
       if (kind !== 'f') throw new CargoManifestError(`Cargo manifest does not exist: ${selected.script}`);
@@ -206,6 +206,7 @@ class BrowserShellProcess {
       if (directory === root) break;
       directory = directory.slice(0, directory.lastIndexOf('/'));
     }
+    if (action === 'info') return this.browser.openCargo({ root, cwd: this.cwd, action, programArgs });
     throw new CargoManifestError('Could not find Cargo.toml in this directory or its parents.');
   }
 

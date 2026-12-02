@@ -122,6 +122,13 @@ to their parent workspace when applicable. New manifests default to edition
 2021 for the bundled rustc 1.83. Use `--edition` to request another edition.
 Packages are created without a version control repository.
 
+Use `cargo info itoa@1.0.15` to inspect a crate before adding it. Cargo
+prints the package description, license, Rust version and available features.
+Add `--verbose` to see dependency details. Inside a workspace, Cargo can
+inspect a local member or the dependency version selected by the lockfile.
+Registry lookups also work outside a package. Use `cargo info --offline` with
+a package name to inspect an already downloaded version.
+
 In Zed's browser terminal, `cargo add itoa@1` adds a public dependency and
 `cargo remove itoa` removes it. Both commands save the manifest and lockfile.
 In a workspace, `cargo add -p client itoa@1` adds the dependency to the

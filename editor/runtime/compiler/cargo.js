@@ -451,9 +451,9 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   writeFile(root, RUSTC, [], true);
   // Cargo emits package IDs and target paths directly from its filesystem.
   // Commands that print paths or package IDs need the same mount path as Zed.
-  const queryRoot = ['metadata', 'locate-project', 'pkgid'].includes(registryCommand?.name)
+  const queryRoot = ['info', 'metadata', 'locate-project', 'pkgid'].includes(registryCommand?.name)
     ? registryCommand.root : undefined;
-  const path = `${queryRoot ?? PROJECT}/${manifest}`;
+  const path = manifest && `${queryRoot ?? PROJECT}/${manifest}`;
   // A snapshot contains files, so the terminal may be in an otherwise empty directory.
   let current = directory;
   let hasConfig = current.contents.has('.cargo');
@@ -545,8 +545,10 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     const stdout = writeStdout ? undefined : capture(2 * MAX_TOOL_BYTES);
     const stderr = cargoTerminalOutput(output);
     const code = await runRustTool({
-      wasmModule: cargoModule, args: [CARGO, '-Zunstable-options', '-C', cwd, subcommand, '--manifest-path', path, ...args],
-      env: task ? [...CARGO_ENV, `CARGO_TARGET_WASM32_WASIP1_RUNNER=${WASI_RUNNER}`] : CARGO_ENV,
+      wasmModule: cargoModule, args: [CARGO, '-Zunstable-options', '-C', cwd, subcommand,
+        ...(path && subcommand !== 'info' ? ['--manifest-path', path] : []), ...args],
+      env: [...CARGO_ENV, ...(task ? [`CARGO_TARGET_WASM32_WASIP1_RUNNER=${WASI_RUNNER}`] : []),
+        ...(offline ? ['ZED_CARGO_OFFLINE_REGISTRY=/browser-registry'] : [])],
       directories: mounts(),
       stdout: writeStdout ?? stdout.write,
       stderr: stderr.write,
@@ -589,7 +591,9 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   if (queryRoot) {
     // Stream the graph directly. Registry workspaces can produce several megabytes of JSON.
     const result = await cargo([registryCommand.name, ...registryCommand.args], bytes => output.write(bytes));
-    if (registryCommand.name === 'metadata' && !result.code && !registryCommand.args.includes('--no-deps')) {
+    const resolvesWorkspace = registryCommand.name === 'info' ||
+      (registryCommand.name === 'metadata' && !registryCommand.args.includes('--no-deps'));
+    if (manifest && resolvesWorkspace && !result.code) {
       const location = await cargo(['locate-project', '--workspace', '--message-format', 'plain']);
       const workspaceManifest = DECODER.decode(location.stdout).trim();
       if (!location.code && workspaceManifest.startsWith(queryRoot + '/') && workspaceManifest.endsWith('/Cargo.toml')) {

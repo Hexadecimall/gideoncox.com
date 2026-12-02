@@ -181,7 +181,7 @@ async function run({ command = 'browser-cc', target = 'wasi', script, files, pro
   await import(`${worker.href}?run=${++job}`);
   if (prepare) handler.dispatchEvent(new MessageEvent('message', { data: { type: 'prepare-clang', target } }));
   handler.dispatchEvent(new MessageEvent('message', { data: {
-    root: cwd, cwd: workingDirectory, command, target, script: `${cwd}/${script}`, programArgs, cargoDirectory, binary, scriptArgument,
+    root: cwd, cwd: workingDirectory, command, target, script: script === undefined ? undefined : `${cwd}/${script}`, programArgs, cargoDirectory, binary, scriptArgument,
     files: Object.entries(files).map(([name, contents]) => [
       `${cwd}/${name}`, typeof contents === 'string' ? encoder.encode(contents) : contents,
     ]),
@@ -970,6 +970,33 @@ test('Cargo resolves offline from downloaded crates, checks archives and enforce
   const online = await run({ ...fetchJob, registry });
   assert.equal(online.code, 0, online.output);
   assert.ok(packages.has(archiveUrl));
+  const info = { ...job, target: 'cargo-info', cargoDirectory: cwd };
+  const local = await run({ ...info, programArgs: ['offline-demo'], registry });
+  assert.equal(local.code, 0, local.output);
+  assert.match(local.output, /offline-demo/);
+  const selected = await run({ ...info, programArgs: ['savedcrate'], registry });
+  assert.equal(selected.code, 0, selected.output);
+  assert.match(selected.output, /version: 0\.1\.0/);
+  assert.equal(selected.lockfile.path, 'Cargo.lock');
+  assert.match(new TextDecoder().decode(selected.lockfile.bytes), /name = "savedcrate"/);
+  const remote = await run({ ...info, script: undefined, files: {}, programArgs: ['savedcrate@0.1.0', '--verbose'], registry });
+  assert.equal(remote.code, 0, remote.output);
+  assert.match(remote.output, /version: 0\.1\.0/);
+  assert.equal(remote.fetched.has('rustc.wasm.gz'), false, 'package inspection only needs Cargo');
+  const cached = await run({ ...info, script: undefined, files: {}, programArgs: ['--offline', 'savedcrate@0.1.0'] });
+  assert.equal(cached.code, 0, cached.output);
+  assert.match(cached.output, /version: 0\.1\.0/);
+  assert.equal(cached.fetched.has('savedcrate'), false);
+  const missing = await run({ ...info, script: undefined, files: {}, programArgs: ['--offline', 'missing-info-fixture'] });
+  assert.equal(missing.code, 101, missing.output);
+  assert.match(missing.output, /missing-info-fixture/);
+
+  const vendorInfo = await run({ ...info, script: undefined, files: {
+    '.cargo/config.toml': '[source.crates-io]\nreplace-with="local"\n[source.local]\ndirectory="vendor"',
+    'vendor/.keep': '',
+  }, programArgs: ['--offline', 'savedcrate'] });
+  assert.equal(vendorInfo.code, 101, vendorInfo.output);
+  assert.match(vendorInfo.output, /replaced with non-remote-registry source/);
   const missingLock = await run({ ...fetchJob, programArgs: ['--frozen'] });
   assert.equal(missingLock.code, 101, missingLock.output);
   assert.equal(missingLock.lockfile, undefined);

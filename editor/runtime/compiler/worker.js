@@ -302,9 +302,9 @@ async function zigBuild(job, settings, output) {
 
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
-  const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-bench-1');
-  const manifest = findCargoManifest(project.dir, source);
+  const source = job.target === 'cargo-info' && !job.script ? undefined : relative(job.cwd, job.script);
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-info-1');
+  const manifest = source && findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
     resolvedLock = [job.cwd + '/' + path, bytes];
@@ -315,7 +315,7 @@ async function rustBuild(job, settings, output) {
   async function buildCargo(options) {
     const workingDirectory = job.cargoDirectory
       ? (job.cargoDirectory === job.cwd ? '' : relative(job.cwd, job.cargoDirectory))
-      : manifest.split('/').slice(0, -1).join('/');
+      : (manifest ?? '').split('/').slice(0, -1).join('/');
     const result = await compileCargo(project.dir, manifest, source, output, { ...options, workingDirectory, onLockfile });
     if (result.buildOutput) {
       try {
@@ -339,8 +339,8 @@ async function rustBuild(job, settings, output) {
     });
     return { code };
   }
-  if (['cargo-tree', 'cargo-metadata', 'cargo-locate-project', 'cargo-pkgid', 'cargo-fetch', 'cargo-update', 'cargo-generate-lockfile'].includes(job.target)) {
-    if (!manifest) throw new Error('No Cargo.toml in this file’s project.');
+  if (['cargo-tree', 'cargo-info', 'cargo-metadata', 'cargo-locate-project', 'cargo-pkgid', 'cargo-fetch', 'cargo-update', 'cargo-generate-lockfile'].includes(job.target)) {
+    if (!manifest && job.target !== 'cargo-info') throw new Error('No Cargo.toml in this file’s project.');
     const args = job.programArgs ?? [];
     return buildCargo(job.target === 'cargo-tree' ? { treeArgs: args } : { registryCommand: { name: job.target.slice('cargo-'.length), args, root: job.cwd } });
   }

@@ -89,3 +89,23 @@
  pub fn from_creation_time(_meta: &fs::Metadata) -> Option<FileTime> {
      unimplemented!()
  }
+--- a/src/cargo/ops/registry/mod.rs
++++ b/src/cargo/ops/registry/mod.rs
+@@ -227,7 +227,16 @@
+ 
+     let (builtin_replacement_sid, replacement_sid) = get_replacement_source_ids(gctx, sid)?;
+ 
+-    if reg_or_index.is_none() && replacement_sid != builtin_replacement_sid {
++    // The browser mounts previously downloaded crates.io archives as a local
++    // registry. Package inspection should retain the original source identity.
++    let mut builtin_source = replacement_sid == builtin_replacement_sid;
++    #[cfg(target_os = "wasi")]
++    if !builtin_source && sid.is_crates_io() {
++        if let Some(path) = std::env::var_os("ZED_CARGO_OFFLINE_REGISTRY") {
++            builtin_source = replacement_sid == SourceId::for_local_registry(std::path::Path::new(&path))?;
++        }
++    }
++    if reg_or_index.is_none() && !builtin_source {
+         bail!(gen_replacement_error(replacement_sid));
+     } else {
+         Ok((
