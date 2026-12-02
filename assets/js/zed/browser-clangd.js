@@ -56,15 +56,18 @@ export class BrowserClangd extends BrowserLanguageServer {
   async processOpen(options) {
     const handle = await super.processOpen(options);
     const server = this.get(handle.id);
-    server.headerRequests = new AbortController();
-    server.onExit = () => server.headerRequests.abort();
+    server.ready.then(ready => {
+      if (ready && server.exitCode === null) server.headerRequests = new AbortController();
+    });
+    server.onExit = () => server.headerRequests?.abort();
     return handle;
   }
 
   async queryHeader(operation, path) {
-    const available = [...this.running.values()].filter(server => server.exitCode === null && server.headerRequests);
-    const server = available.find(server => server.worker) ?? available[0];
-    if (!server || !await server.ready || server.exitCode !== null) return null;
+    // Workspace restoration can probe an SDK directory before Zed exposes its
+    // project files. A starting worker needs those same files for its snapshot.
+    const server = [...this.running.values()].find(server => server.exitCode === null && server.headerRequests);
+    if (!server) return null;
     const { port1, port2 } = new MessageChannel();
     const { signal } = server.headerRequests;
     let stopped;

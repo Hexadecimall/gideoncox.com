@@ -43,6 +43,19 @@ test('clangd headers reopen read-only from browser storage without starting a la
   }
 });
 
+test('restoring header tabs never waits for a worker that needs the workspace to start', { timeout: 1500 }, async t => {
+  const runtime = Promise.withResolvers();
+  globalThis.crossOriginIsolated = true;
+  const clangd = new BrowserClangd({ list_browser_paths: async () => '[]' }, () => new EventTarget(), () => runtime.promise);
+  t.after(() => {
+    clangd.close();
+    runtime.resolve({});
+    delete globalThis.crossOriginIsolated;
+  });
+  await clangd.processOpen({ command: 'clangd', cwd: '/home/web' });
+  assert.equal(await clangd.sdkFiles.fs('metadata', { path: SDK_ROOT + '/usr/include/unknown.h' }), null);
+});
+
 test('a header still opens when browser storage cannot save it', async () => {
   const bytes = Uint8Array.of(1, 2, 3);
   let queries = 0;
