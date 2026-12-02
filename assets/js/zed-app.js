@@ -53,7 +53,7 @@ async function downloadWasm() {
 async function prepareRuntime(notifyDatabase) {
   const [zed, { prepareEditorServices }] = await Promise.all([
     import(`/assets/vendor/zed/pkg/zed_browser_probe.js?v=${build}`),
-    import('./zed/startup-services.js?v=cargo-bench-1'),
+    import('./zed/startup-services.js?v=rust-config-2'),
   ]);
   await prepareEditorServices(zed, notifyDatabase);
   return zed;

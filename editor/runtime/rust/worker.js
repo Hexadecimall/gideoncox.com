@@ -34,6 +34,7 @@ let initializeId;
 let initializeReplied = false;
 let initialized = false;
 let configurationPending = false;
+let clientOptionsKey;
 
 function publish(message) {
   let sources;
@@ -263,7 +264,9 @@ async function formatDocument(request) {
 function handleLsp(message) {
   if (message.method === 'initialize') {
     initializeId = message.id;
-    settings = applySettings(message.params.initializationOptions);
+    const options = message.params.initializationOptions ?? {};
+    clientOptionsKey = JSON.stringify(options);
+    settings = applySettings(options);
     message.params.initializationOptions = settings;
   } else if (message.method === 'initialized') {
     send(message);
@@ -272,7 +275,12 @@ function handleLsp(message) {
     diagnostics.initialize();
     return;
   } else if (message.method === 'workspace/didChangeConfiguration') {
-    const options = message.params?.settings;
+    const options = message.params?.settings ?? {};
+    // Zed resends settings after initialization and worktree changes. The
+    // browser updates its Cargo graph separately when files or build outputs change.
+    const key = JSON.stringify(options);
+    if (key === clientOptionsKey) return;
+    clientOptionsKey = key;
     settings = options && typeof options === 'object' && ('check' in options || 'checkOnSave' in options)
       ? applySettings(options) : rustSettings(options);
     notifyConfiguration();
