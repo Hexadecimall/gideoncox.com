@@ -1,6 +1,7 @@
 import { LocalFolders } from '../assets/js/zed/local-folders.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { projectFiles } from '../assets/js/zed/browser-language-server.js';
 import { FolderWatch } from '../assets/js/zed/folder-watch.js';
 import { installNativeHost } from '../assets/js/zed/native-host.js';
 
@@ -177,6 +178,27 @@ test('folder polling feeds the native watch route for edits, moves, and removals
   assert.deepEqual(new Set((await fs('watch')).paths), new Set([oldFile, renamed]));
   assert.deepEqual(await fs('read_dir', { path }), [renamed]);
   assert.deepEqual((await fs('watch')).paths, []);
+});
+
+test('an open file keeps its polling priority during a language-server scan', async t => {
+  const { originals, root } = fixture();
+  const folders = new LocalFolders();
+  globalThis.zedLocalFolders = folders;
+  t.after(() => { folders.stopWatching(); delete globalThis.zedLocalFolders; });
+  const path = await folders.mount(root);
+  for (let i = 0; i < 80; i++) {
+    const name = `source${i}.rs`;
+    originals.set(name, { revision: 1, text: 'fn marker() {}' });
+    await folders.fs('metadata', { path: `${path}/${name}` });
+  }
+  const openFile = `${path}/old.py`;
+  await folders.fs('read', { path: openFile });
+  const files = await projectFiles({}, path, name => name.endsWith('.rs'));
+  assert.equal(files.length, 80);
+
+  originals.set('old.py', { revision: 11, text: 'print(2)' });
+  assert.deepEqual(await folders.drainChanges(), [openFile]);
+  assert.deepEqual(await folders.drainChanges(), []);
 });
 
 test('the browser observer reports exact paths and falls back after dropped events', async t => {

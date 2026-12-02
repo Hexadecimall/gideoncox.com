@@ -204,16 +204,16 @@ export class LocalFolders {
     }
   }
 
-  async openFile(path, handle) {
+  async openFile(path, handle, recent = false) {
     handle ??= await this.entry(path);
     if (handle?.kind !== 'file') throw new Error('File does not exist.');
     const file = await handle.getFile();
-    this.rememberFile(path, file, true);
+    this.rememberFile(path, file, recent);
     return file;
   }
 
-  async read(path) {
-    const file = await this.openFile(path);
+  async read(path, recent = false) {
+    const file = await this.openFile(path, undefined, recent);
     if (file.size > MAX_FILE_BYTES) throw new Error('This file exceeds the 32 MB browser limit.');
     return new Uint8Array(await file.arrayBuffer());
   }
@@ -472,7 +472,8 @@ export class LocalFolders {
         this.watches.get(this.rootFor(path))?.remember(path, 'directory', directoryRevision(names));
         return names.map(name => `${path}/${name}`);
       }
-      case 'read': return this.read(path);
+      // Language servers and builds scan files in bulk. Reserve frequent polling for editor reads.
+      case 'read': return this.read(path, true);
       case 'write': return this.write(path, args.data);
       case 'create_file': return this.write(path, new Uint8Array(), {
         allowExisting: Boolean(args.overwrite), ignoreExisting: Boolean(args.ignore_if_exists),
