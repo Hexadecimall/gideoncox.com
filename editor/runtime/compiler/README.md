@@ -110,8 +110,7 @@ Running from a virtual workspace manifest uses its default members. A single
 selected package can choose its binary with `default-run`.
 When the Rust language server is running, build errors and warnings from Cargo
 and standalone Rust files also appear
-in Project Diagnostics. They clear as the affected source changes or after a
-clean build.
+in Project Diagnostics. Type errors include the compiler’s expected and actual types when available. A compiler note on a declaration in another project file appears there as a hint. These locations clear as the affected source changes or after a clean build.
 From a Rust buffer, open **task: spawn** to check the current package, check every target in the workspace, run the package tests, or run a binary. The Run task respects the Rust task variable `RUST_DEFAULT_PACKAGE_RUN`.
 
 Run **Run and Build → Cargo Test** from a Rust file or manifest to run its

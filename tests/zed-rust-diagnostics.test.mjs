@@ -91,3 +91,63 @@ test('Rust offers versioned Quick Fix edits for a complete, unchanged compiler s
   source.set(secondUri, 'edited\n');
   assert.deepEqual(await diagnostics.quickFixes(params), []);
 });
+
+test('Rust links a call to its declaration and drops stale notes when either file changes', async () => {
+  const cwd = '/home/web/project';
+  const main = cwd + '/app/src/main.rs';
+  const helper = cwd + '/shared/api #1.rs';
+  const mainUri = fileUri(main);
+  const helperUri = fileUri(helper);
+  const sources = new Map([[mainUri, 'accept("no");'], [helperUri, 'fn accept(_: usize) {}']]);
+  const call = { file_name: './src/main.rs', is_primary: true, label: 'expected usize',
+    line_start: 1, column_start: 8, line_end: 1, column_end: 12 };
+  const definition = { ...call, file_name: 'src/../../shared/api #1.rs', line_start: 1, column_start: 4, column_end: 10 };
+  const result = await cargoDiagnostics(cwd, [[main, encoder.encode(sources.get(mainUri))],
+    [helper, encoder.encode(sources.get(helperUri))]], [
+    { directory: '/workspace/app', message: { level: 'error', message: 'type mismatch', code: { code: 'E0308' },
+      spans: [call, { ...call, is_primary: false, label: 'incorrect argument', column_start: 1, column_end: 7 }],
+      children: [
+        { message: 'function defined here', spans: [definition] },
+        { message: 'outside mount', spans: [{ ...definition, file_name: '../../workspace/shared/api #1.rs' }] },
+      ] } },
+  ]);
+  const reports = new Map();
+  const bridge = new RustDiagnostics(({ params }) => reports.set(params.uri, params.diagnostics),
+    uri => sources.get(uri), () => undefined);
+  bridge.initialize();
+  await bridge.replace(result);
+  const [error] = reports.get(mainUri);
+  const [hint] = reports.get(helperUri);
+  assert.equal(error.message, 'type mismatch\nexpected usize');
+  assert.deepEqual(error.relatedInformation.map(info => info.message), ['incorrect argument', 'function defined here']);
+  assert.deepEqual(error.relatedInformation[1].location, { uri: helperUri, range: hint.range });
+  assert.equal(hint.severity, 4);
+  assert.equal(hint.message, 'function defined here');
+  assert.deepEqual(hint.relatedInformation[0].location, { uri: mainUri, range: error.range });
+  assert.equal('links' in error, false);
+
+  bridge.invalidate(helperUri);
+  assert.deepEqual(reports.get(helperUri), []);
+  assert.deepEqual(reports.get(mainUri)[0].relatedInformation.map(info => info.message), ['incorrect argument']);
+  await bridge.replace(result);
+  sources.set(mainUri, 'accept(1);');
+  bridge.invalidate(mainUri);
+  assert.deepEqual(reports.get(mainUri), []);
+  assert.deepEqual(reports.get(helperUri), []);
+  await bridge.replace(result);
+  assert.deepEqual(reports.get(helperUri), []);
+});
+
+test('Rust accepts parent segments inside a workspace for primary locations and fixes', async () => {
+  const file = '/home/web/shared.rs';
+  const span = { file_name: 'src/../../shared.rs', is_primary: true,
+    line_start: 1, column_start: 1, line_end: 1, column_end: 2 };
+  const [result] = await cargoDiagnostics('/home/web', [[file, encoder.encode('x')]], [{
+    directory: '/workspace/member', message: { level: 'warning', message: 'unused',
+      spans: [span, { ...span, file_name: '../../workspace/shared.rs' }],
+      children: [{ message: 'rename', spans: [{ ...span, suggested_replacement: '_x', suggestion_applicability: 'MachineApplicable' }] }] },
+  }]);
+  assert.equal(result.path, file);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].fixes[0].files[0].path, file);
+});

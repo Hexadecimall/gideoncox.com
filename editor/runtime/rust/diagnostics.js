@@ -70,7 +70,11 @@ export class RustDiagnostics {
   }
 
   invalidate(uri) {
-    if (this.compiler.delete(uri) && this.initialized) this.send(uri);
+    if (!this.compiler.delete(uri) || !this.initialized) return;
+    this.send(uri);
+    for (const [other, { items }] of this.compiler) {
+      if (items.some(item => item.links?.some(link => link.uri === uri))) this.send(other);
+    }
   }
 
   async verify(uri) {
@@ -102,8 +106,9 @@ export class RustDiagnostics {
     const items = result.items.filter(item => item.fixes?.length && matches(item));
     if (!items.length || await snapshot(uri).digest !== result.digest) return [];
     const actions = new Map();
-    for (const { fixes, ...diagnostic } of items) {
-      for (const { title, files } of fixes) {
+    for (const item of items) {
+      const diagnostic = this.toLsp(item);
+      for (const { title, files } of item.fixes) {
         const documentChanges = await Promise.all(files.map(async ({ path, digest, edits }) => {
           const target = fileUri(path);
           const current = snapshot(target);
@@ -121,6 +126,16 @@ export class RustDiagnostics {
     return [...actions.values()];
   }
 
+  toLsp({ fixes, links, ...item }) {
+    const related = links?.filter(link => this.compiler.get(link.uri)?.digest === link.digest);
+    if (related?.length) item.relatedInformation = related.map(({ uri, range, message }) => ({
+      location: { uri, range }, message,
+    }));
+    // A supporting hint is valid only while its original problem is present.
+    if (item.severity === 4 && links && !related?.length) return null;
+    return item;
+  }
+
   send(uri) {
     const version = this.version(uri);
     const native = this.analyzer.get(uri);
@@ -128,11 +143,13 @@ export class RustDiagnostics {
       ? native.diagnostics : [];
     // Several entry points can compile the same module and report the same problem.
     const compilerReports = new Map();
-    for (const { fixes, ...item } of this.compiler.get(uri)?.items ?? []) {
+    for (const report of this.compiler.get(uri)?.items ?? []) {
+      const item = this.toLsp(report);
+      if (!item) continue;
       compilerReports.set(JSON.stringify([diagnosticKey(item), item.message, item.source, item.severity]), item);
     }
     const compilerItems = [...compilerReports.values()];
-    const keys = new Set(compilerItems.map(diagnosticKey));
+    const keys = new Set(compilerItems.filter(item => item.severity !== 4).map(diagnosticKey));
     this.publish({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: {
       uri, version: version ?? native?.version,
       diagnostics: [...compilerItems, ...analyzerItems.filter(item => !keys.has(diagnosticKey(item)))],

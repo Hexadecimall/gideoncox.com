@@ -350,7 +350,7 @@ async function rustBuild(job, settings, output) {
       ? await buildCargo({ clippy: true, clippyArgs: job.programArgs })
       : await checkRustFile(project.dir, source, output, job.programArgs);
     if (diagnostics) {
-      const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
+      const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=related-1');
       postMessage({ diagnosticSource: 'clippy', cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics),
         buildOutput: code === 0 ? buildOutput : undefined });
     }
@@ -377,7 +377,7 @@ async function rustBuild(job, settings, output) {
     }
     const { code, binary, executable, testMounts, benchmark, buildOutput, diagnostics, invocation, cargoArtifacts } =
       await buildCargo({ buildOnly, checkOnly, buildArgs: buildOnly ? job.programArgs : undefined, task });
-    const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
+    const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=related-1');
     postMessage({ cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics ?? []) });
     if (buildOutput) postMessage({ buildOutput });
     if (invocation) {
@@ -392,7 +392,7 @@ async function rustBuild(job, settings, output) {
   const { compileRust } = await import('./rustc.js?v=rust-output-1');
   print(output, `Compiling ${source}`);
   const { code, binary, diagnostics } = await compileRust(project.dir, source, output);
-  const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=rust-file-1');
+  const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=related-1');
   postMessage({ diagnosticSource: 'rustc:' + source,
     cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics, '/project') });
   if (code) return { code };
