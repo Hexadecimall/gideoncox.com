@@ -234,6 +234,37 @@ test('registry locations open the compiled crate version on demand and preserve 
   assert.equal(service.snapshotsFor(root).length, 0);
 });
 
+test('concurrent Cargo builds invalidate only their own pending registry restores', async () => {
+  const service = new BrowserRust({});
+  const updates = [];
+  const server = { root, ready: Promise.resolve(true), exitCode: null, worker: {
+    postMessage(message) { if (message.type === 'registry') updates.push(message.snapshots); },
+  } };
+  service.running.set(1, server);
+  const registry = name => ({ libraries: [], links: [{ source: '/workspace/src/lib.rs', deps: [[name, name]] }] });
+  const build = (name, graph) => service.publishBuild(root + '/' + name, {
+    workspace: '/workspace', registry: graph, manifests: [], packages: [],
+  });
+  const gate = Promise.withResolvers();
+  const restoring = service.restoreProject(server, [], async (_project, _files, accept) => {
+    await gate.promise;
+    for (const name of ['first', 'second', 'rebuilt', 'removed']) {
+      accept(root + '/' + name, '/workspace', registry('cached'));
+    }
+  });
+  build('rebuilt', registry('new'));
+  build('removed', { libraries: [], links: [] });
+  await Promise.resolve();
+  gate.resolve();
+  await restoring;
+  await service.refreshRegistry(server);
+  assert.deepEqual(updates.map(snapshots => snapshots.map(s => s.root.slice(root.length + 1))), [
+    ['rebuilt'], ['rebuilt', 'first', 'second'],
+  ]);
+  assert.equal(service.snapshotsFor(root + '/rebuilt')[0].links[0].deps[0][0], 'new');
+  assert.deepEqual(service.snapshotsFor(root + '/removed'), []);
+});
+
 test('restoring registry sources requires matching Cargo inputs and Rust toolchain versions', async () => {
   const { cargoFingerprint } = await import('../editor/runtime/rust/registry-cache.js');
   const versions = Object.fromEntries(['cargo.wasm.gz', 'rustc.wasm.gz', 'clippy-driver.wasm.gz',
