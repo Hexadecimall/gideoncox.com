@@ -126,7 +126,12 @@ export class RustDiagnostics {
     const native = this.analyzer.get(uri);
     const analyzerItems = native && (version === undefined || native.version === undefined || native.version === version)
       ? native.diagnostics : [];
-    const compilerItems = (this.compiler.get(uri)?.items ?? []).map(({ fixes, ...item }) => item);
+    // Several entry points can compile the same module and report the same problem.
+    const compilerReports = new Map();
+    for (const { fixes, ...item } of this.compiler.get(uri)?.items ?? []) {
+      compilerReports.set(JSON.stringify([diagnosticKey(item), item.message, item.source, item.severity]), item);
+    }
+    const compilerItems = [...compilerReports.values()];
     const keys = new Set(compilerItems.map(diagnosticKey));
     this.publish({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: {
       uri, version: version ?? native?.version,

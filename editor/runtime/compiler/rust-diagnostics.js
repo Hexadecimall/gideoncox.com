@@ -4,25 +4,25 @@ const decoder = new TextDecoder();
 const levels = new Map([['error', 1], ['warning', 2]]);
 const LIMIT = 400;
 
-function workspacePath(path, sources) {
-  if (!path.startsWith('/workspace/')) return null;
-  const relative = path.slice('/workspace/'.length);
+function workspacePath(path, sources, mount) {
+  if (!path.startsWith(mount + '/')) return null;
+  const relative = path.slice(mount.length + 1);
   return sources.has(relative) ? relative : null;
 }
 
-function findSpan(span, directory, sources) {
+function findSpan(span, directory, sources, mount) {
   for (let depth = 0; span && depth < 8; depth++, span = span.expansion?.span) {
-    const path = spanPath(span, directory, sources);
+    const path = spanPath(span, directory, sources, mount);
     if (path) return { path, span };
   }
   return null;
 }
 
-function spanPath(span, directory, sources) {
+function spanPath(span, directory, sources, mount) {
   if (typeof span.file_name !== 'string') return null;
   const file = span.file_name.replace(/^(?:\.\/)+/, '');
   if (file.split('/').includes('..')) return null;
-  return workspacePath(file.startsWith('/') ? file : `${directory}/${file}`, sources);
+  return workspacePath(file.startsWith('/') ? file : `${directory}/${file}`, sources, mount);
 }
 
 function position(lines, line, column) {
@@ -66,7 +66,7 @@ function suggestions(children, sourceFile) {
   return fixes;
 }
 
-export async function cargoDiagnostics(cwd, files, messages) {
+export async function cargoDiagnostics(cwd, files, messages, mount = '/workspace') {
   const sources = new Map(files.map(([path, bytes]) => [path.slice(cwd.length + 1), bytes]));
   const diagnostics = new Map();
   const sourceFiles = new Map();
@@ -80,12 +80,12 @@ export async function cargoDiagnostics(cwd, files, messages) {
   };
   let count = 0;
   for (const { directory, message } of messages) {
-    if (typeof directory !== 'string' || (directory !== '/workspace' && !directory.startsWith('/workspace/'))
+    if (typeof directory !== 'string' || (directory !== mount && !directory.startsWith(mount + '/'))
       || !levels.has(message?.level) || typeof message.message !== 'string') continue;
     let fixes;
     for (const span of message.spans ?? []) {
       if (!span.is_primary) continue;
-      const found = findSpan(span, directory, sources);
+      const found = findSpan(span, directory, sources, mount);
       if (!found) continue;
       const { path, span: location } = found;
       const file = sourceFile(path);
@@ -94,7 +94,7 @@ export async function cargoDiagnostics(cwd, files, messages) {
       if (!diagnostics.has(file)) diagnostics.set(file, []);
       const code = typeof message.code?.code === 'string' ? message.code.code : undefined;
       const source = code?.startsWith('clippy::') ? 'clippy' : 'rustc';
-      fixes ??= suggestions(message.children, span => sourceFile(spanPath(span, directory, sources)));
+      fixes ??= suggestions(message.children, span => sourceFile(spanPath(span, directory, sources, mount)));
       diagnostics.get(file).push({ range, message: message.message, code, severity: levels.get(message.level), source, fixes });
       if (++count >= LIMIT) break;
     }

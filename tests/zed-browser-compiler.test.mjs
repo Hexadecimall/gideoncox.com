@@ -457,6 +457,30 @@ test('standalone Rust still builds with the bundled rustc', async () => {
   assert.equal(standalone.code, 0, standalone.output);
   assert.equal(standalone.ranProgram, true);
   assert.match(standalone.output, /standalone rustc/);
+  assert.deepEqual(standalone.cargoDiagnostics, []);
+});
+
+test('standalone rustc publishes errors and fixes from sibling modules', async () => {
+  const result = await run({ command: 'browser-rust', script: 'main.rs', files: {
+    'main.rs': 'mod helper; fn main() { helper::run(); }',
+    'helper.rs': 'pub fn run() { let unused = "雪"; let _: bool = 4; }',
+  } });
+  assert.equal(result.code, 1);
+  assert.match(result.output, /mismatched types/);
+  assert.doesNotMatch(result.output, /"\$message_type"/);
+  const [file] = result.cargoDiagnostics;
+  assert.equal(file.path, cwd + '/helper.rs');
+  const error = file.items.find(item => item.code === 'E0308');
+  assert.equal(error.severity, 1);
+  assert.equal(error.range.start.character, 'pub fn run() { let unused = "雪"; let _: bool = '.length);
+
+  const warning = await run({ command: 'browser-rust', script: 'main.rs', files: {
+    'main.rs': 'fn main() { let mut value = 1; println!("{value}"); }',
+  } });
+  assert.equal(warning.code, 0);
+  const item = warning.cargoDiagnostics[0].items.find(item => item.code === 'unused_mut');
+  assert.equal(item.severity, 2);
+  assert.ok(item.fixes.some(fix => fix.files[0].edits.some(edit => edit.newText === '')));
 });
 
 test('Cargo Build compiles a library workspace from its manifest without running a binary', async () => {

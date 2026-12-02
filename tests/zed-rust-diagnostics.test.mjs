@@ -35,7 +35,7 @@ test('Cargo problems merge with analyzer problems and clear on source changes or
   const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 7 } };
   const analyzer = { source: 'rust-analyzer', message: 'analyzer warning', range, severity: 2 };
   const compiler = { source: 'rustc', message: 'missing function', code: 'E0425', range, severity: 1 };
-  const result = [{ path, digest: await sourceDigest(source), items: [compiler] }];
+  const result = [{ path, digest: await sourceDigest(source), items: [compiler, { ...compiler }] }];
   diagnostics.initialize();
   diagnostics.fromAnalyzer({ method: 'textDocument/publishDiagnostics', params: { uri, version, diagnostics: [analyzer] } });
   await diagnostics.replace(result);

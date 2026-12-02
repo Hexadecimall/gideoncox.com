@@ -1,6 +1,7 @@
 import { File, OpenFile, PreopenDirectory, ConsoleStdout } from '../rust/wasi/index.js';
 import { WASIFarm, wait_async_polyfill } from '../rust/wasi-threads.js?v=registry-mount-1';
 import { mountArchive } from '../terminal-wasi.js?v=archive-mount-1';
+import { rustTerminalOutput } from './rust-output.js';
 import { loadArchive, loadModule } from './assets.js';
 
 export async function runRustTool({
@@ -25,10 +26,10 @@ export async function runRustTool({
         reject(event.reason);
       };
       addEventListener('unhandledrejection', filesystemError);
-      compiler = new Worker(new URL('./rustc-instance.js?v=worker-lifetime-1', import.meta.url), { type: 'module' });
+      compiler = new Worker(new URL('./rustc-instance.js?v=compiler-exit-1', import.meta.url), { type: 'module' });
       compiler.onmessage = ({ data }) => {
         if (typeof data.code === 'number') resolve(data.code);
-        else if (data.error) reject(new Error(data.error));
+        else if (data.error) reject(data.wasmTrap ? new WebAssembly.RuntimeError(data.error) : new Error(data.error));
       };
       compiler.onerror = event => reject(new Error(event.message || 'rustc worker stopped.'));
       compiler.onmessageerror = () => reject(new Error('rustc worker sent an invalid message.'));
@@ -58,14 +59,19 @@ export async function compileRust(sourceFiles, source, output) {
     ['project', project.dir], ['sysroot', sysroot.dir], ['build', build.dir],
   ]));
   const args = ['rustc', '--edition=2021', '--sysroot', '/sysroot', '--target', 'wasm32-wasip1',
-    `/project/${source}`, '-Zthreads=1', '-Ccodegen-units=1', '-Cpanic=abort', '-o', '/build/program.wasm'];
-  const write = bytes => output.write(bytes);
+    '--error-format=json', `/project/${source}`, '-Zthreads=1', '-Ccodegen-units=1', '-Cpanic=abort', '-o', '/build/program.wasm'];
+  const diagnostics = [];
+  const stderr = rustTerminalOutput(output, '/project', diagnostics);
   const code = await runRustTool({
     wasmModule, directories: [project, sysroot, build, root], args, env: RUST_ENV,
-    stdout: write, stderr: write,
+    stdout: bytes => output.write(bytes), stderr: stderr.write,
+  }).finally(stderr.finish).catch(error => {
+    // This driver traps when it exits after reporting a compilation error.
+    if (error instanceof WebAssembly.RuntimeError && stderr.reportedError) return 1;
+    throw error;
   });
-  if (code) return { code };
+  if (code) return { code, diagnostics };
   const binary = build.dir.contents.get('program.wasm')?.data;
   if (!binary?.length) throw new Error('rustc produced no WebAssembly executable.');
-  return { code, binary };
+  return { code, binary, diagnostics };
 }

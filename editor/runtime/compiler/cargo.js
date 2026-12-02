@@ -1,6 +1,7 @@
 import { Directory, OpenDirectory, PreopenDirectory, wasi } from '../rust/wasi/index.js';
 import { mountArchive, writeFile } from '../terminal-wasi.js?v=archive-mount-1';
 import { loadArchive, loadBytes, loadModule } from './assets.js?v=libtest-1';
+import { collectDiagnostics, rustTerminalOutput } from './rust-output.js';
 import { MAX_TOOL_BYTES } from './cargo-imports.js?v=registry-1';
 import { CargoRegistry, offlineCargoRegistry } from './cargo-registry.js?v=offline-1';
 import { cargoNetworkOptions } from './cargo-dependencies.js?v=cargo-config-1';
@@ -292,54 +293,6 @@ function messages(bytes) {
   return result;
 }
 
-function compilerMessage(line) {
-  line = line.trimStart();
-  if (!line.startsWith('{')) return null;
-  try {
-    const message = JSON.parse(line);
-    return typeof message?.$message_type === 'string' ? message : null;
-  } catch { return null; }
-}
-
-function collectDiagnostics(stderr, directory, diagnostics) {
-  if (!stderr.length || (directory !== PROJECT && !directory.startsWith(PROJECT + '/'))) return;
-  for (const line of DECODER.decode(Uint8Array.from(stderr)).split('\n')) {
-    if (diagnostics.length >= 400) break;
-    const message = compilerMessage(line);
-    if (message?.$message_type !== 'diagnostic' || !message.spans?.some(span => span.is_primary)) continue;
-    const { level, code, spans, children, message: text } = message;
-    diagnostics.push({ directory, message: { level, code: { code: code?.code }, spans, children, message: text } });
-  }
-}
-
-function cargoTerminalOutput(output) {
-  const decoder = new TextDecoder();
-  let pending = '';
-  function forward(line, ending) {
-    const message = compilerMessage(line);
-    if (message?.$message_type === 'diagnostic' && typeof message.rendered === 'string') {
-      output.write(ENCODER.encode(message.rendered));
-    } else if (!['artifact', 'future_incompat'].includes(message?.$message_type)) {
-      output.write(ENCODER.encode(line + ending));
-    }
-  }
-  return {
-    write(bytes) {
-      const lines = (pending + decoder.decode(bytes, { stream: true })).split('\n');
-      pending = lines.pop();
-      for (const line of lines) forward(line, '\n');
-      if (pending.length > MAX_TOOL_BYTES) {
-        forward(pending, '');
-        pending = '';
-      }
-    },
-    finish() {
-      pending += decoder.decode();
-      if (pending) forward(pending, '');
-    },
-  };
-}
-
 function buildScriptOutput(root, cargoMessages) {
   const manifests = new Map();
   const scriptOutputs = new Map();
@@ -414,7 +367,7 @@ export async function checkRustFile(directory, source, output) {
       '--error-format=json', `${PROJECT}/${source}`, '-o', `${BUILD}/program.rmeta`],
   }, undefined, ['clippy-driver']);
   collectDiagnostics(result.stderr, PROJECT, diagnostics);
-  const stderr = cargoTerminalOutput(output);
+  const stderr = rustTerminalOutput(output);
   stderr.write(Uint8Array.from(result.stderr));
   stderr.finish();
   return { code: result.code, diagnostics };
@@ -511,7 +464,8 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     }
     analysis.record(request);
     const result = await runCompiler(compiler.wasmModule, root, { ...request, env: [...inherited, ...request.env] }, loadHostLibraries, command);
-    collectDiagnostics(result.stderr, request.cwd || PROJECT, diagnostics);
+    const directory = request.cwd || PROJECT;
+    if (directory === PROJECT || directory.startsWith(PROJECT + '/')) collectDiagnostics(result.stderr, directory, diagnostics);
     if (query && result.code === 0 && recordCompilerQuery) {
       recordCompilerQuery({
         args: request.args, env: request.env,
@@ -547,7 +501,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   }
   const cargo = async ([subcommand, ...args], writeStdout) => {
     const stdout = writeStdout ? undefined : capture(2 * MAX_TOOL_BYTES);
-    const stderr = cargoTerminalOutput(output);
+    const stderr = rustTerminalOutput(output);
     const code = await runRustTool({
       wasmModule: cargoModule, args: [CARGO, '-Zunstable-options', '-C', cwd, subcommand,
         ...(path && subcommand !== 'info' ? ['--manifest-path', path] : []), ...args],

@@ -108,7 +108,8 @@ on demand for build scripts and their build dependencies. To run a binary or an
 executable example, open its entry file and choose Build and Run WebAssembly in Run and Build.
 Running from a virtual workspace manifest uses its default members. A single
 selected package can choose its binary with `default-run`.
-When the Rust language server is running, Cargo errors and warnings also appear
+When the Rust language server is running, build errors and warnings from Cargo
+and standalone Rust files also appear
 in Project Diagnostics. They clear as the affected source changes or after a
 clean build.
 Run **Run and Build → Cargo Test** from a Rust file or manifest to run its

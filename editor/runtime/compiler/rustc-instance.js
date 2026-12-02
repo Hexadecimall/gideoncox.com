@@ -43,6 +43,6 @@ addEventListener('message', async ({ data }) => {
     if (data.type === 'start') postMessage({ code: await run(data) });
     else await startThread(data);
   } catch (error) {
-    postMessage({ error: error?.message || String(error) });
+    postMessage({ error: error?.message || String(error), wasmTrap: error instanceof WebAssembly.RuntimeError });
   }
 });

@@ -303,7 +303,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = job.target === 'cargo-info' && !job.script ? undefined : relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=project-task-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=rust-output-1');
   const manifest = source && findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -389,9 +389,12 @@ async function rustBuild(job, settings, output) {
       project, output, job.stdin, testMounts);
   }
   if (['cargo-build', 'cargo-check', 'cargo-test', 'cargo-bench', 'cargo-run'].includes(job.target)) throw new Error('No Cargo.toml in this file’s project.');
-  const { compileRust } = await import('./rustc.js?v=archive-mount-1');
+  const { compileRust } = await import('./rustc.js?v=rust-output-1');
   print(output, `Compiling ${source}`);
-  const { code, binary } = await compileRust(project.dir, source, output);
+  const { code, binary, diagnostics } = await compileRust(project.dir, source, output);
+  const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=rust-file-1');
+  postMessage({ diagnosticSource: 'rustc:' + source,
+    cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics, '/project') });
   if (code) return { code };
   return runProgram(binary, source, settings.args ?? [], project, output, job.stdin);
 }
