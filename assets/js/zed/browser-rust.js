@@ -1,5 +1,6 @@
-import { BrowserLanguageServer } from './browser-language-server.js?v=project-snapshot-2';
+import { BrowserLanguageServer } from './browser-language-server.js?v=generated-source-1';
 
+import { sourceLocations } from '../../../editor/runtime/rust/source-locations.js';
 import { SYSROOT } from '../../../editor/runtime/rust/standard-library.js';
 import { analysisBytes, isCargoInput, restoreRegistries } from '../../../editor/runtime/rust/registry-cache.js?v=vendor-links-1';
 
@@ -21,7 +22,7 @@ function loadRustRuntime(signal) {
 }
 
 export class BrowserRust extends BrowserLanguageServer {
-  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=rust-handshake-1', { type: 'module' }),
+  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=generated-source-1', { type: 'module' }),
     checkOnSave, loadRuntime = loadRustRuntime) {
     super(zed, {
       command: 'rust-analyzer', makeWorker,
@@ -67,7 +68,7 @@ export class BrowserRust extends BrowserLanguageServer {
         this.runtime = undefined;
       }
     };
-    server.prepareLocations = result => this.prepareLocations(result, server.root);
+    server.prepareLocations = (result, sources) => this.prepareLocations(result, server.root, sources);
     this.refreshRegistry(server);
     server.ready.then(ready => {
       if (!ready || server.exitCode !== null) return;
@@ -90,20 +91,16 @@ export class BrowserRust extends BrowserLanguageServer {
     for (const process of this.running.values()) this.refreshCargoDiagnostics(process);
   }
 
-  prepareLocations(result, root) {
+  prepareLocations(result, root, sources) {
     if (!result) return;
-    const paths = new Set();
-    for (const location of Array.isArray(result) ? result : [result]) {
-      const uri = location?.targetUri ?? location?.uri ?? location?.location?.uri;
-      if (typeof uri === 'string' && (uri.startsWith('file:///cargo-home/registry/src/') || uri.startsWith('file://' + SYSROOT + '/'))) {
-        try { paths.add(decodeURIComponent(new URL(uri).pathname)); }
-        catch { /* Other language-server locations pass through unchanged. */ }
-      }
-    }
+    const paths = sourceLocations(result);
     if (!paths.size) return;
     const writes = [];
     const materialize = (path, bytes) => this.zed.read_browser_file(path)
       .catch(() => this.zed.write_browser_file(path, bytes));
+    for (const [path, bytes] of sources ?? []) {
+      if (path.startsWith('/zed-generated/') && paths.delete(path)) writes.push(materialize(path, bytes));
+    }
     for (const path of paths) {
       if (!path.startsWith(SYSROOT + '/') || !this.runtime) continue;
       paths.delete(path);
@@ -112,7 +109,7 @@ export class BrowserRust extends BrowserLanguageServer {
         if (bytes) return materialize(path, bytes);
       }));
     }
-    if (paths.size) {
+    if ([...paths].some(path => path.startsWith('/cargo-home/registry/src/'))) {
       for (const snapshot of this.snapshotsFor(root)) {
         for (const { files } of snapshot.libraries) {
           for (const [path, bytes] of files) {
@@ -121,7 +118,7 @@ export class BrowserRust extends BrowserLanguageServer {
         }
       }
     }
-    return Promise.all(writes);
+    if (writes.length) return Promise.all(writes);
   }
 
   snapshotsFor(root) {
@@ -170,7 +167,9 @@ export class BrowserRust extends BrowserLanguageServer {
     }
     for (const output of packages) {
       const manifest = absolute(output.manifest);
-      this.buildOutputs.set(manifest, { ...output, manifest, root });
+      // All servers analyzing this build should open the same generated buffer.
+      const generatedDir = '/zed-generated/' + crypto.randomUUID();
+      this.buildOutputs.set(manifest, { ...output, manifest, root, generatedDir });
       changed.add(manifest);
     }
     let bytes = 0;

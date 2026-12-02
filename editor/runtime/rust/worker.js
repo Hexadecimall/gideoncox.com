@@ -7,6 +7,7 @@ import { TOOLCHAIN } from './standard-library.js';
 import { LspFrames, applyDocumentChanges, documentReplacement, lspFrame } from '../../../assets/js/zed/lsp-stream.js?v=document-edits-1';
 import { createRustfmt, rustfmtConfig } from './rustfmt/format.js?v=cache-1';
 import { filePath, fileUri, RustDiagnostics } from './diagnostics.js?v=quickfix-1';
+import { sourceLocations } from './source-locations.js';
 
 const TARGET = 'wasm32-wasip1';
 const GENERATED = '/zed-generated';
@@ -24,7 +25,6 @@ let registries = [];
 const registryFiles = new Map();
 const generatedFiles = new Map();
 const buildOutputs = new Map();
-let buildRevision = 0;
 let filesystem;
 let settings;
 let clippyOnSave = false;
@@ -35,7 +35,17 @@ let initializeReplied = false;
 let initialized = false;
 let configurationPending = false;
 
-const publish = message => postMessage({ type: 'lsp', message });
+function publish(message) {
+  let sources;
+  if (message.result && generatedFiles.size) {
+    for (const path of sourceLocations(message.result)) {
+      const bytes = generatedFiles.get(path);
+      if (bytes) (sources ??= []).push([path, bytes]);
+    }
+  }
+  // Keep the source bytes with the response while Zed opens the destination.
+  postMessage({ type: 'lsp', message, sources });
+}
 function fail(message) {
   if (initializeReplied) {
     // Zed displays registered server failures in Language Servers → View Message.
@@ -205,13 +215,12 @@ function updateRegistry(snapshots) {
 
 function updateBuildOutput(packages) {
   if (!packages.length && !buildOutputs.size) return;
-  buildRevision++;
   buildOutputs.clear();
   generatedFiles.clear();
   filesystem.contents.delete(GENERATED.slice(1));
-  for (const [index, output] of packages.entries()) {
+  for (const output of packages) {
     if (!projectFiles.has(output.manifest)) continue;
-    const outDir = `${GENERATED}/${buildRevision}/${index}`;
+    const outDir = output.generatedDir;
     const translate = value => {
       if (value === output.outDir || value.startsWith(output.outDir + '/')) {
         return outDir + value.slice(output.outDir.length);

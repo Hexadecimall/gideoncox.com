@@ -189,7 +189,7 @@ class BrowserLspProcess {
           this.close(1, data.message);
         } else if (data.type === 'lsp') {
           let message = data.message;
-          const prepare = this.prepareLocations?.(message.result);
+          const prepare = this.prepareLocations?.(message.result, data.sources);
           if (prepare) {
             try { await prepare; }
             catch (error) {

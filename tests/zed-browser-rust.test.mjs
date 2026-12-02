@@ -146,14 +146,42 @@ test('Cargo build output updates only the matching Rust worktree and removes old
   const output = { manifest: 'app/Cargo.toml', env: [], cfg: [], files: [] };
   service.publishBuild(root, { manifests: [output.manifest], packages: [output] });
   await Promise.resolve();
+  const generatedDir = messages[0][0].packages[0].generatedDir;
+  assert.match(generatedDir, /^\/zed-generated\/[0-9a-f-]+$/);
+  await service.refreshBuildOutput(service.running.get(0));
+  assert.equal(messages[0].pop().packages[0].generatedDir, generatedDir);
   assert.deepEqual(messages[0], [{ type: 'build-output', packages: [
-    { ...output, manifest: root + '/app/Cargo.toml', root },
+    { ...output, manifest: root + '/app/Cargo.toml', root, generatedDir },
   ] }]);
   assert.deepEqual(messages[1], []);
   service.publishBuild(root, { manifests: [output.manifest], packages: [] });
   await Promise.resolve();
   assert.deepEqual(messages[0].at(-1), { type: 'build-output', packages: [] });
   assert.deepEqual(messages[1], []);
+});
+
+test('generated definitions open the exact requested files from the answering build', async () => {
+  const files = new Map();
+  const service = new BrowserRust({
+    async read_browser_file(path) {
+      if (!files.has(path)) throw new Error('Missing file');
+      return files.get(path);
+    },
+    async write_browser_file(path, content) { files.set(path, content); },
+  });
+  const earlier = '/zed-generated/first/1/0/api file.rs';
+  const later = '/zed-generated/second/1/0/api file.rs';
+  const other = '/home/web/src/main.rs';
+  const location = path => ({ targetUri: 'file://' + encodeURI(path) });
+  const oldBytes = bytes.encode('pub const VALUE: u32 = 1;');
+  const newBytes = bytes.encode('pub const VALUE: u32 = 2;');
+  await service.prepareLocations([location(earlier), location(other)], root,
+    [[earlier, oldBytes], [later, newBytes], [other, oldBytes]]);
+  assert.deepEqual([...files], [[earlier, oldBytes]]);
+  const edited = bytes.encode('// edited');
+  files.set(earlier, edited);
+  await service.prepareLocations([location(later), location(earlier)], root, [[later, newBytes], [earlier, oldBytes]]);
+  assert.deepEqual([...files], [[earlier, edited], [later, newBytes]]);
 });
 
 test('registry locations open the compiled crate version on demand and preserve edits', async () => {

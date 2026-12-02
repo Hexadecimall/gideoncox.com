@@ -1,7 +1,7 @@
 import { saveCargoLockfile, saveCargoDependencyEdit } from './cargo-lockfile.js?v=member-selection-1';
 import { createStdin } from '../../../editor/runtime/python/stdin.js';
 import { BUILD_CONFIG, CLANG_TARGETS, parseBuildConfig, clangLibraryPaths, isProjectRelativePath } from '../../../editor/runtime/compiler/build-settings.js?v=1';
-import { MAX_PROJECT, isLanguageProject, projectFiles, readProjectFile } from './browser-language-server.js?v=project-snapshot-2';
+import { MAX_PROJECT, isLanguageProject, projectFiles, readProjectFile } from './browser-language-server.js?v=generated-source-1';
 import { joinBytes } from './lsp-stream.js';
 
 const PROGRAMS = new Map([
