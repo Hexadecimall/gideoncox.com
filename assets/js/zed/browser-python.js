@@ -2,7 +2,7 @@ import { isBrowserProject } from './paths.js?v=local-folders-1';
 import { isLanguageProject, projectFiles, readLanguageFile } from './browser-language-server.js?v=pyright-start-1';
 import { startLanguageWorker } from './language-worker-startup.js';
 import { joinBytes, LspFrames, lspFrame } from './lsp-stream.js';
-import { applyDocumentChanges, documentReplacement, formatPython } from './python-format.js?v=ruff-paths-1';
+import { applyDocumentChanges, documentReplacement, formatPython } from './python-format.js?v=ruff-range-1';
 import { PYRIGHT_VERSION as VERSION, PythonStubs, translateStubUris } from './python-stubs.js';
 
 const VENDOR = new URL('../../vendor/pyright/', import.meta.url);
@@ -111,6 +111,7 @@ class PyrightProcess {
         }
         if (data.id === this.initializeId && data.result?.capabilities) {
           data.result.capabilities.documentFormattingProvider = true;
+          data.result.capabilities.documentRangeFormattingProvider = true;
         }
         translateStubUris(data, true);
         this.receive(data);
@@ -144,7 +145,7 @@ class PyrightProcess {
     this.reader?.();
   }
 
-  async formatDocument(id, { textDocument: { uri }, options }) {
+  async formatDocument(id, { textDocument: { uri }, options, range }) {
     const text = this.documents.get(uri);
     const send = response => this.receive({ jsonrpc: '2.0', id, ...response });
     if (text === undefined) { send({ result: null }); return; }
@@ -156,9 +157,11 @@ class PyrightProcess {
       const { projectFormatOptions } = await import('./ruff-project.js?v=path-1');
       const path = filePath(uri);
       const projectSettings = await projectFormatOptions(this.zed, this.root, path, settings);
-      const formatted = await this.format(text, projectSettings, path);
+      const formatted = await this.format(text, projectSettings, path, range);
       if (this.documents.get(uri) !== text) {
         send({ error: { code: -32801, message: 'The document changed during formatting.' } });
+      } else if (range) {
+        send({ result: formatted ? [formatted] : [] });
       } else send({ result: documentReplacement(text, formatted) });
     } catch (error) {
       send({ error: { code: -32603, message: error.message ?? String(error) } });
@@ -300,7 +303,11 @@ class PyrightProcess {
         }
       } else if (method === 'textDocument/didClose') {
         this.documents.delete(params.textDocument.uri);
-      } else if (method === 'textDocument/formatting') {
+      } else if (method === 'textDocument/formatting' || method === 'textDocument/rangeFormatting') {
+        if (method === 'textDocument/rangeFormatting' && !params?.range) {
+          this.receive({ jsonrpc: '2.0', id: message.id, error: { code: -32602, message: 'Missing formatting range.' } });
+          continue;
+        }
         this.formatDocument(message.id, params).catch(error => this.close(1, error.message));
         continue;
       } else if (method === 'textDocument/didSave') {

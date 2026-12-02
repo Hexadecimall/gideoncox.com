@@ -1,11 +1,9 @@
 --- a/crates/ruff_wasm/src/lib.rs
 +++ b/crates/ruff_wasm/src/lib.rs
-@@ -261,8 +261,80 @@
-             LogLevel::Info => log::Level::Info,
-             LogLevel::Warn => log::Level::Warn,
+@@ -263,6 +263,164 @@
              LogLevel::Error => log::Level::Error,
-+        }
-+    }
+         }
+     }
 +}
 +
 +#[derive(Deserialize)]
@@ -24,9 +22,11 @@
 +    requires_python: Option<String>,
 +}
 +
-+#[wasm_bindgen(js_name = formatProjectFile)]
-+pub fn format_project_file(source: &str, file: &str, project: JsValue) -> Result<String, Error> {
-+    let _guard = ValueSourceGuard::new(ValueSource::Cli, false);
++fn project_format_options(
++    source: &str,
++    file: &str,
++    project: JsValue,
++) -> Result<Option<ruff_python_formatter::PyFormatOptions>, Error> {
 +    let project: FormatProject = serde_wasm_bindgen::from_value(project).map_err(into_error)?;
 +    let mut combined: Option<Configuration> = None;
 +    for layer in project.layers {
@@ -53,8 +53,8 @@
 +                ruff_workspace::pyproject::target_from_specifier(&specification)
 +                    .map_err(into_error)?
 +                    .map(Into::into);
-         }
-     }
++        }
++    }
 +    let settings = config.into_settings(&project.root).map_err(into_error)?;
 +    let file = Path::new(file);
 +    if ruff_workspace::resolver::match_any_exclusion(
@@ -65,19 +65,103 @@
 +    )
 +    .is_some()
 +    {
-+        return Ok(source.to_owned());
++        return Ok(None);
 +    }
 +    let ruff_python_ast::SourceType::Python(kind) =
 +        settings.formatter.extension.get_source_type(file)
 +    else {
-+        return Ok(source.to_owned());
++        return Ok(None);
 +    };
 +    let options = settings
 +        .formatter
 +        .to_format_options(kind, source, Some(file));
++    Ok(Some(options))
++}
++
++#[wasm_bindgen(js_name = formatProjectFile)]
++pub fn format_project_file(source: &str, file: &str, project: JsValue) -> Result<String, Error> {
++    let _guard = ValueSourceGuard::new(ValueSource::Cli, false);
++    let Some(options) = project_format_options(source, file, project)? else {
++        return Ok(source.to_owned());
++    };
 +    let printed =
 +        ruff_python_formatter::format_module_source(source, options).map_err(into_error)?;
 +    Ok(printed.into_code())
++}
++
++#[derive(Deserialize, Serialize)]
++struct EditorPosition {
++    line: usize,
++    character: usize,
++}
++
++#[derive(Deserialize, Serialize)]
++struct EditorRange {
++    start: EditorPosition,
++    end: EditorPosition,
++}
++
++#[derive(Serialize)]
++#[serde(rename_all = "camelCase")]
++struct FormatEdit {
++    range: EditorRange,
++    new_text: String,
++}
++
++#[wasm_bindgen(js_name = formatProjectRange)]
++pub fn format_project_range(
++    source: &str,
++    file: &str,
++    project: JsValue,
++    range: JsValue,
++) -> Result<JsValue, Error> {
++    let _guard = ValueSourceGuard::new(ValueSource::Cli, false);
++    let Some(options) = project_format_options(source, file, project)? else {
++        return Ok(JsValue::NULL);
++    };
++    let range: EditorRange = serde_wasm_bindgen::from_value(range).map_err(into_error)?;
++    let index = ruff_source_file::LineIndex::from_source_text(source);
++    let encoding = SourcePositionEncoding::Utf16;
++    let offset = |pos: EditorPosition| {
++        index.offset(
++            SourceLocation {
++                line: OneIndexed::from_zero_indexed(pos.line),
++                character_offset: OneIndexed::from_zero_indexed(pos.character),
++            },
++            source,
++            encoding,
++        )
++    };
++    let start = offset(range.start);
++    let end = offset(range.end);
++    if start > end {
++        return Err(Error::new("Invalid formatting range."));
++    }
++    let range = ruff_text_size::TextRange::new(start, end);
++    let printed = match ruff_python_formatter::format_range(source, range, options) {
++        Ok(printed) => printed,
++        Err(ruff_python_formatter::FormatModuleError::ParseError(_)) => return Ok(JsValue::NULL),
++        Err(error) => return Err(into_error(error)),
++    };
++    let span = printed.source_range();
++    if source == printed.as_code() {
++        return Ok(JsValue::NULL);
++    }
++    let position = |offset| {
++        let loc = index.source_location(offset, source, encoding);
++        EditorPosition {
++            line: loc.line.to_zero_indexed(),
++            character: loc.character_offset.to_zero_indexed(),
++        }
++    };
++    let edit = FormatEdit {
++        range: EditorRange {
++            start: position(span.start()),
++            end: position(span.end()),
++        },
++        new_text: printed.into_code(),
++    };
++    serde_wasm_bindgen::to_value(&edit).map_err(into_error)
  }
  
  #[wasm_bindgen]

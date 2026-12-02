@@ -91,6 +91,18 @@ test('Pyright reuses the installed worker and stubs only for their exact version
   }
 });
 
+test('Ruff can format selections offline after the versioned worker loads once', async () => {
+  const { request, network } = worker();
+  for (const file of ['ruff_wasm.js', 'ruff_wasm_bg.wasm']) {
+    const path = '/assets/vendor/ruff/0.17.6-range-1/' + file;
+    network.response = new Response(file);
+    await request(path);
+    network.response = undefined;
+    assert.equal(await (await request(path)).text(), file);
+    await assert.rejects(request(path.replace('range-1', 'range-2')), /offline/);
+  }
+});
+
 test('the browser Git manifest survives an offline reload', async () => {
   const { request, network } = worker();
   const manifest = '/editor/runtime/git/manifest.json';

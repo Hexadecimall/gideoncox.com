@@ -11,7 +11,7 @@ const runtimeFiles = [
 self.addEventListener('install', () => self.skipWaiting());
 
 function isVersionedLanguageAsset(url) {
-  if (/^\/assets\/vendor\/ruff\/0\.17\.6-project-1\/ruff_wasm(?:\.js|_bg\.wasm)$/.test(url.pathname)) {
+  if (/^\/assets\/vendor\/ruff\/0\.17\.6-(?:project|range)-1\/ruff_wasm(?:\.js|_bg\.wasm)$/.test(url.pathname)) {
     return !url.search;
   }
   return (url.pathname === '/assets/vendor/pyright/pyright.worker.js'

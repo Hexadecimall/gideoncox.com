@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { BrowserPython } from '../assets/js/zed/browser-python.js';
 import { applyDocumentChanges, documentReplacement, LspFrames, lspFrame } from '../assets/js/zed/lsp-stream.js';
 import { WorkerHost } from './fixtures/zed-worker-host.mjs';
-import { initSync, formatProjectFile } from '../assets/vendor/ruff/0.17.6-project-1/ruff_wasm.js';
+import { initSync, formatProjectFile, formatProjectRange } from '../assets/vendor/ruff/0.17.6-range-1/ruff_wasm.js';
 
 test('LSP frames preserve split Unicode bytes and multiple messages', () => {
   const first = { jsonrpc: '2.0', method: 'text', params: 'π 🐍' };
@@ -85,7 +85,7 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
     read_browser_file: async path => encode.encode(contents.get(path)),
   };
   const vendor = new URL('../assets/vendor/pyright/', import.meta.url);
-  const ruff = new URL('../assets/vendor/ruff/0.17.6-project-1/ruff_wasm_bg.wasm', import.meta.url);
+  const ruff = new URL('../assets/vendor/ruff/0.17.6-range-1/ruff_wasm_bg.wasm', import.meta.url);
   const diskWrites = [];
   const makeWorker = () => {
     const worker = new WorkerHost(new URL('./fixtures/pyright-classic-worker.mjs', import.meta.url));
@@ -98,9 +98,9 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
   };
   const python = new BrowserPython(fs, makeWorker,
     async () => JSON.parse(await readFile(new URL('typeshed-stdlib.json', vendor), 'utf8')),
-    async (text, project, path) => {
+    async (text, project, path, range) => {
       initSync({ module: await readFile(ruff) });
-      return formatProjectFile(text, path, project);
+      return range ? formatProjectRange(text, path, project, range) : formatProjectFile(text, path, project);
     });
   context.after(() => python.close());
   const command = 'zed-browser-pyright';
@@ -160,6 +160,7 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
     const { capabilities } = await reply(1);
     assert.ok(capabilities.hoverProvider && capabilities.completionProvider && capabilities.definitionProvider);
     assert.equal(capabilities.documentFormattingProvider, true);
+    assert.equal(capabilities.documentRangeFormattingProvider, true);
     await send({ method: 'initialized', params: {} });
     await send({ method: 'textDocument/didOpen', params: {
       textDocument: { uri, languageId: 'python', version: 1, text: contents.get(source) },
@@ -208,11 +209,17 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
       textDocument: { uri }, options: { tabSize: 4, insertSpaces: true },
     } });
     assert.equal((await reply(14))[0].newText, "message = 'hi 🐍'\nprint(message)\n");
+    const rangeParams = { textDocument: { uri }, options: { tabSize: 4, insertSpaces: true },
+      range: { start: { line: 1, character: 0 }, end: { line: 1, character: 18 } } };
+    await send({ id: 61, method: 'textDocument/rangeFormatting', params: rangeParams });
+    assert.deepEqual(await reply(61), [{ range: rangeParams.range, newText: 'print(message)' }]);
     contents.set(root + '/ruff.toml', '[format]\nexclude = ["main.py"]');
     await send({ id: 15, method: 'textDocument/formatting', params: {
       textDocument: { uri }, options: { tabSize: 4, insertSpaces: true },
     } });
     assert.deepEqual(await reply(15), []);
+    await send({ id: 62, method: 'textDocument/rangeFormatting', params: rangeParams });
+    assert.deepEqual(await reply(62), []);
     const stdlibUri = 'file://' + root + '/library.py';
     await send({ method: 'textDocument/didOpen', params: {
       textDocument: { uri: stdlibUri, languageId: 'python', version: 1, text: 'from json import dumps\ndumps(3)\n' },

@@ -20,8 +20,10 @@ Browser cross-origin isolation enables blocking terminal input in the worker.
 ## Formatting
 
 Zed's **editor: format** command formats the current Python buffer with Ruff.
+Use **editor: format selections** to format selected statements. Ruff can expand
+a partial selection to its enclosing expression or statement.
 Set Python's `format_on_save` to `"on"` in Zed settings to format on save.
-Both actions use the nearest `.ruff.toml`, `ruff.toml`, or `pyproject.toml`
+These actions use the nearest `.ruff.toml`, `ruff.toml`, or `pyproject.toml`
 with a `[tool.ruff]` section. An explicit `extend` can reference another file
 inside the opened project. Saved changes take effect on the next format.
 

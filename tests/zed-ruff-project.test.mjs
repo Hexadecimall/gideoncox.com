@@ -3,9 +3,9 @@ import test from 'node:test';
 import { projectFormatOptions } from '../assets/js/zed/ruff-project.js';
 
 import { readFile } from 'node:fs/promises';
-import { initSync, formatProjectFile } from '../assets/vendor/ruff/0.17.6-project-1/ruff_wasm.js';
+import { initSync, formatProjectFile, formatProjectRange } from '../assets/vendor/ruff/0.17.6-range-1/ruff_wasm.js';
 
-initSync({ module: await readFile(new URL('../assets/vendor/ruff/0.17.6-project-1/ruff_wasm_bg.wasm', import.meta.url)) });
+initSync({ module: await readFile(new URL('../assets/vendor/ruff/0.17.6-range-1/ruff_wasm_bg.wasm', import.meta.url)) });
 const root = '/home/web/project';
 const source = root + '/src/main.py';
 const fallback = { 'indent-width': 8, format: { 'indent-style': 'tab' } };
@@ -89,4 +89,17 @@ test('Ruff formats stubs and uses per-file targets and project Python requiremen
   const stub = 'def first(): ...\ndef second(): ...\nanswer=42';
   assert.match(await format('types.pyi', stub), /second\(\): \.\.\.\n\nanswer = 42/);
   assert.match(await format('types.py', stub), /second\(\): \.\.\.\n\n\nanswer = 42/);
+});
+
+test('Ruff returns the enclosing statement in UTF-16 without touching its neighbors', async () => {
+  const project = await projectFormatOptions(workspace(new Map()), root, source, {});
+  const text = 'unused = "🌲"; val=  [1,  2]\r\nnext=  2\r\n';
+  const range = { start: { line: 0, character: 16 }, end: { line: 0, character: 25 } };
+  assert.deepEqual(formatProjectRange(text, source, project, range), {
+    range: { start: { line: 0, character: 14 }, end: { line: 0, character: 28 } },
+    newText: 'val = [1, 2]',
+  });
+  assert.equal(formatProjectRange('wrong = (\nnext= 1\n', source, project, {
+    start: { line: 1, character: 0 }, end: { line: 1, character: 5 },
+  }), null);
 });
