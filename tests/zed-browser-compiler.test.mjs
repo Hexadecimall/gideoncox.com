@@ -85,6 +85,35 @@ test('Clang tracks nested include reads and bypasses objects that depend on real
   assert.equal(cache.volatile, true);
 });
 
+test('a linked WASI program tracks every translation unit and skips volatile builds', async () => {
+  const paths = ['/app/main.cpp', '/app/value.c', '/app/value.h'];
+  const cache = new ClangObjectCache(undefined, paths.map(path => [path, encoder.encode(path)]), 'sdk');
+  cache.lookup = async () => undefined;
+  let saved;
+  cache.save = async () => { saved = { key: cache.key, paths: [...cache.reads] }; };
+  const plan = { sources: paths.slice(0, 2), usesCpp: true };
+  await cache.lookupProgram('/app', plan, 'lld');
+  cache.begin(paths[0], []);
+  cache.reads.add(paths[2]);
+  cache.finishTranslationUnit(false);
+  cache.begin(paths[1], []);
+  cache.finishTranslationUnit(false);
+  await cache.saveProgram(Uint8Array.of(1));
+  assert.deepEqual(saved.paths, [paths[0], paths[2], paths[1]]);
+
+  for (const [clock, warning] of [[true, false], [false, true]]) {
+    saved = undefined;
+    await cache.lookupProgram('/app', plan, 'lld');
+    cache.begin(paths[0], []);
+    cache.volatile = clock;
+    cache.finishTranslationUnit(warning);
+    cache.begin(paths[1], []);
+    cache.finishTranslationUnit(false);
+    await cache.saveProgram(Uint8Array.of(1));
+    assert.equal(saved, undefined);
+  }
+});
+
 async function run({ command = 'browser-cc', target = 'wasi', script, files, programArgs, cargoDirectory, registry, prepare = false }) {
   const handler = new EventTarget();
   handler.close = () => {};

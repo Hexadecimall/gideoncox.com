@@ -44,9 +44,11 @@ After a successful C or C++ build, Zed can reuse compiled objects across runs
 and reloads. Editing a header recompiles the sources that read it. Changing
 compiler flags, the toolchain, the target, or the set of project files also
 invalidates affected objects. Sources that emit warnings or read the clock
-compile on every run. Each build still links the program and runs it with the
-current arguments. The browser keeps up to 32 MiB of objects and compiles from
-source when storage is unavailable.
+compile on every run. For WASI builds using the bundled libraries, Zed also
+caches the linked program. Running it again uses the current arguments and
+project files, even after reloading the editor. Native builds and projects
+with explicit linker inputs run the linker each time. Objects and programs
+share a 32 MiB browser cache. Builds also work without browser storage.
 
 `args` supplies command-line arguments to the WASI program, one string per
 argument. C, C++, Zig, and Rust support this field. A file with only `args` keeps the

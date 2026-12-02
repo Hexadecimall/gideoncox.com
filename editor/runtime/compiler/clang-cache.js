@@ -1,4 +1,4 @@
-// Cache successful translation units in browser storage, independently of the worker lifetime.
+// Cache successful translation units and linked WASI programs in browser storage, independently of the worker lifetime.
 import { Directory } from '../rust/wasi/index.js';
 
 const STORE = 'objects';
@@ -80,6 +80,30 @@ export class ClangObjectCache {
     this.volatile = !this.inputs.has(source);
   }
 
+  // The version covers the worker's built-in compile and link flags. The plan
+  // covers the ordered project inputs and all user-configurable build options.
+  async lookupProgram(cwd, plan, linkerVersion) {
+    this.programKey = ['wasi-program-v1', cwd, JSON.stringify(plan), linkerVersion];
+    this.programReads = new Set();
+    this.key = this.programKey;
+    return this.lookup();
+  }
+
+  finishTranslationUnit(hasDiagnostics) {
+    if (this.volatile || hasDiagnostics) this.programReads = undefined;
+    if (this.programReads) {
+      for (const path of this.reads) this.programReads.add(path);
+    }
+  }
+
+  async saveProgram(bytes) {
+    if (!this.programReads) return;
+    this.reads = this.programReads;
+    this.volatile = false;
+    this.key = this.programKey;
+    await this.save(bytes);
+  }
+
   observeSystemCalls(imports) {
     // Clock macros can be constructed through token pasting. Observe the
     // compiler's actual clock access, including expansions in SDK headers.
@@ -106,6 +130,9 @@ export class ClangObjectCache {
       if (entry?.namespace !== this.namespace || !(entry.object instanceof Uint8Array)) return;
       for (const [path, hash] of entry.dependencies) {
         if (!this.inputs.has(path) || await this.fingerprint(path) !== hash) return;
+      }
+      if (this.reads) {
+        for (const [path] of entry.dependencies) this.reads.add(path);
       }
       return entry.object;
     } catch { /* An unreadable entry is a cache miss. */ }

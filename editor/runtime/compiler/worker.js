@@ -1,7 +1,7 @@
 import { ConsoleStdout, Directory, File, OpenFile, PreopenDirectory, wasi as errno } from '../rust/wasi/index.js';
 import WASI from '../rust/wasi/wasi.js?v=utf8-argv-1';
 import { TerminalOutput, TerminalStdin, mountArchive, writeFile } from '../terminal-wasi.js?v=archive-mount-1';
-import { ClangObjectCache } from './clang-cache.js';
+import { ClangObjectCache } from './clang-cache.js?v=linked-wasi-1';
 import { compilerManifest } from './manifest.js';
 import { ObjectOutput } from './object-output.js';
 import { loadArchive, loadModule } from './assets.js';
@@ -141,11 +141,38 @@ function clangSettings({ cwd, script, files, target }, settings) {
 }
 
 async function clangBuild(job, settings, output) {
+  const plan = clangSettings(job, settings);
+  const usesCpp = Boolean(settings.linkCxx || plan.sources.some(source => !source.endsWith('.c')));
+  const versions = await compilerManifest();
+  const cache = await ClangObjectCache.open(job.files, [
+    versions['clang.wasm.gz'], versions[CLANG_SYSROOTS.get(job.target)],
+    job.target === 'linux-x86_64-static' && usesCpp ? versions['linux-x86_64-cxx.tar.gz'] : null,
+  ], job.target);
+  let result;
+  try {
+    // Custom linker inputs can reference other files (e.g. thin archives).
+    // Let LLD resolve them on each build.
+    if (cache && job.target === 'wasi' && !plan.libraries.length) {
+      const binary = await cache.lookupProgram(job.cwd, { ...plan, usesCpp }, versions['lld.wasm.gz']);
+      if (binary) {
+        print(output, 'Reusing linked program');
+        result = { binary };
+      }
+    }
+    if (!result) result = await linkClangProject(job, plan, usesCpp, output, cache);
+  } finally {
+    cache?.close();
+  }
+  if (!result.binary) return result;
+  return runProgram(result.binary, relative(job.cwd, job.script), settings.args ?? [],
+    projectDirectory(job.cwd, job.files), output, job.stdin);
+}
+
+async function linkClangProject(job, plan, usesCpp, output, cache) {
   const freestanding = job.target === 'linux-x86_64';
   const linuxStatic = job.target === 'linux-x86_64-static';
   const isNative = freestanding || linuxStatic;
-  const { sources, includes, libraries, cStandard, cppStandard, defines } = clangSettings(job, settings);
-  const usesCpp = settings.linkCxx || sources.some(source => !source.endsWith('.c'));
+  const { sources, includes, libraries, cStandard, cppStandard, defines } = plan;
   const [[clang, linker, sdk], cxx] = await Promise.all([
     loadClangToolchain(job.target),
     linuxStatic && usesCpp ? loadClangAsset('linux-x86_64-cxx.tar.gz', loadArchive) : null,
@@ -161,53 +188,48 @@ async function clangBuild(job, settings, output) {
     sources.push(startup);
   }
 
-  const versions = await compilerManifest();
-  const cache = await ClangObjectCache.open(job.files, [
-    versions['clang.wasm.gz'], versions[CLANG_SYSROOTS.get(job.target)], cxx && versions['linux-x86_64-cxx.tar.gz'],
-  ], job.target);
   cache?.observe(root.dir);
   const objects = [];
-  try {
-    for (const source of sources) {
-      const cpp = !source.endsWith('.c');
-      const object = `${CC_OUTPUT}/${objects.length}.o`;
-      const target = isNative ? 'x86_64-unknown-linux-musl' : 'wasm32-unknown-wasip1';
-      const flags = ['-cc1', '-triple', target, '-emit-obj', '-std=' + (cpp ? cppStandard : cStandard),
-        '-x', cpp ? 'c++' : 'c'];
-      if (freestanding) {
-        flags.push('-fno-builtin', '-ffunction-sections', '-fdata-sections');
-      } else if (linuxStatic) {
-        const systemHeaders = cpp ? LINUX_CXX_HEADERS : LINUX_HEADERS;
-        flags.push('-mrelocation-model', 'static', '-fgnuc-version=4.2.1', '-ffunction-sections', '-fdata-sections');
-        if (cpp) flags.push('-fcxx-exceptions', '-fexceptions', '-include', '/linux/libcxx/zig_config.h');
-        for (const header of systemHeaders) flags.push('-internal-isystem', header);
-      } else {
-        if (cpp) flags.push('-internal-isystem', '/wasi/include/c++/v1');
-        flags.push('-internal-isystem', '/clang/include', '-internal-isystem', '/wasi/include');
-      }
-      for (const include of includes) flags.push('-I', include);
-      for (const define of defines) flags.push('-D', define);
-      const name = source.startsWith(CC_OUTPUT) ? 'Linux startup' : relative(job.cwd, source);
-      cache?.begin(source, flags);
-      let bytes = await cache?.lookup();
-      if (bytes) {
-        print(output, `Reusing ${name}`);
-      } else {
-        print(output, `Compiling ${name}`);
-        const before = output.total;
-        const objectOutput = new ObjectOutput();
-        const status = await runTool(clang, ['clang', ...flags, source, '-o', '-'], [root], output,
-          undefined, objectOutput, [], cache);
-        if (status) return { code: status };
-        bytes = objectOutput.file.data;
-        // Recompile sources with diagnostics so warnings are visible on every build.
-        if (output.total === before) await cache?.save(bytes);
-      }
-      writeFile(root.dir, object, bytes);
-      objects.push(object);
+  for (const source of sources) {
+    const cpp = !source.endsWith('.c');
+    const object = `${CC_OUTPUT}/${objects.length}.o`;
+    const target = isNative ? 'x86_64-unknown-linux-musl' : 'wasm32-unknown-wasip1';
+    const flags = ['-cc1', '-triple', target, '-emit-obj', '-std=' + (cpp ? cppStandard : cStandard),
+      '-x', cpp ? 'c++' : 'c'];
+    if (freestanding) {
+      flags.push('-fno-builtin', '-ffunction-sections', '-fdata-sections');
+    } else if (linuxStatic) {
+      const systemHeaders = cpp ? LINUX_CXX_HEADERS : LINUX_HEADERS;
+      flags.push('-mrelocation-model', 'static', '-fgnuc-version=4.2.1', '-ffunction-sections', '-fdata-sections');
+      if (cpp) flags.push('-fcxx-exceptions', '-fexceptions', '-include', '/linux/libcxx/zig_config.h');
+      for (const header of systemHeaders) flags.push('-internal-isystem', header);
+    } else {
+      if (cpp) flags.push('-internal-isystem', '/wasi/include/c++/v1');
+      flags.push('-internal-isystem', '/clang/include', '-internal-isystem', '/wasi/include');
     }
-  } finally {
-    cache?.close();
+    for (const include of includes) flags.push('-I', include);
+    for (const define of defines) flags.push('-D', define);
+    const name = source.startsWith(CC_OUTPUT) ? 'Linux startup' : relative(job.cwd, source);
+    cache?.begin(source, flags);
+    let bytes = await cache?.lookup();
+    let hasDiagnostics = false;
+    if (bytes) {
+      print(output, `Reusing ${name}`);
+    } else {
+      print(output, `Compiling ${name}`);
+      const before = output.total;
+      const objectOutput = new ObjectOutput();
+      const status = await runTool(clang, ['clang', ...flags, source, '-o', '-'], [root], output,
+        undefined, objectOutput, [], cache);
+      if (status) return { code: status };
+      bytes = objectOutput.file.data;
+      // Recompile sources with diagnostics so warnings are visible on every build.
+      hasDiagnostics = output.total !== before;
+      if (!hasDiagnostics) await cache?.save(bytes);
+    }
+    cache?.finishTranslationUnit(hasDiagnostics);
+    writeFile(root.dir, object, bytes);
+    objects.push(object);
   }
 
   const binary = `${CC_OUTPUT}/${isNative ? 'program.elf' : 'program.wasm'}`;
@@ -225,6 +247,7 @@ async function clangBuild(job, settings, output) {
       '/wasi/lib/libm.a', '/wasi/lib/libc.a', '/wasi/lib/libclang_rt.builtins.a'];
   }
   print(output, 'Linking');
+  const beforeLink = output.total;
   const status = await runTool(linker, [...link, '-o', binary], [root], output);
   if (status) return { code: status };
   const data = root.dir.contents.get(CC_OUTPUT.slice(1)).contents.get(binary.split('/').pop())?.data;
@@ -235,8 +258,8 @@ async function clangBuild(job, settings, output) {
     postMessage({ artifact }, [artifact.buffer]);
     return { code: 0 };
   }
-  return runProgram(data, relative(job.cwd, job.script), settings.args ?? [],
-    projectDirectory(job.cwd, job.files), output, job.stdin);
+  if (output.total === beforeLink) await cache?.saveProgram(data);
+  return { binary: data };
 }
 
 async function zigBuild(job, settings, output) {
@@ -356,7 +379,10 @@ self.addEventListener('message', async ({ data: job }) => {
   if (job.type === 'prepare-clang') {
     if (CLANG_TARGETS.includes(job.target)) {
       // A build reports any toolchain error once it receives the project files.
-      await loadClangToolchain(job.target).catch(() => {});
+      const prepare = job.target === 'wasi' && globalThis.indexedDB
+        ? compilerManifest()
+        : loadClangToolchain(job.target);
+      await prepare.catch(() => {});
     }
     return;
   }
