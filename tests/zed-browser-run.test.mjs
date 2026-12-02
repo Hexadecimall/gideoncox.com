@@ -264,7 +264,8 @@ test('a saved Rust file waits for the foreground compiler and uses the latest sa
   t.after(() => bridge.close(active));
 
   bridge.scheduleRustCheck(cwd, `${cwd}/previous.rs`);
-  bridge.scheduleRustCheck(cwd, `${cwd}/saved.rs`);
+  const args = ['--all-targets', '--', '-D', 'warnings'];
+  bridge.scheduleRustCheck(cwd, `${cwd}/saved.rs`, args);
   t.mock.timers.tick(650);
   assert.equal(workers.length, 1);
   workers[0].dispatchEvent(new MessageEvent('message', { data: { code: 0, ranProgram: true } }));
@@ -272,6 +273,7 @@ test('a saved Rust file waits for the foreground compiler and uses the latest sa
   t.mock.timers.tick(650);
   const job = await lintJob.promise;
   assert.equal(job.script, `${cwd}/saved.rs`);
+  assert.deepEqual(job.programArgs, args);
   assert.equal(decode(job.files[0][1]), 'fn main() {}');
   const diagnostics = { diagnosticSource: 'clippy', cargoDiagnostics: [] };
   workers[1].dispatchEvent(new MessageEvent('message', { data: diagnostics }));

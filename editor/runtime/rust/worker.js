@@ -27,7 +27,8 @@ const generatedFiles = new Map();
 const buildOutputs = new Map();
 let filesystem;
 let settings;
-let clippyOnSave = false;
+let initialOptions = {};
+let clippyOnSaveArgs;
 let projectSignature;
 let toolchain;
 let initializeId;
@@ -193,8 +194,20 @@ function notifyConfiguration() {
 }
 
 function applySettings(options) {
-  clippyOnSave = options?.checkOnSave !== false
-    && (options?.check?.command ?? options?.checkOnSave?.command) === 'clippy';
+  const check = { ...initialOptions.checkOnSave, ...initialOptions.check, ...options.checkOnSave, ...options.check };
+  const cargo = { ...initialOptions.cargo, ...options.cargo };
+  clippyOnSaveArgs = undefined;
+  if ((options.checkOnSave ?? initialOptions.checkOnSave) !== false && check.command === 'clippy') {
+    const args = [];
+    if (check.workspace !== false) args.push('--workspace');
+    if (check.allTargets ?? cargo.allTargets ?? true) args.push('--all-targets');
+    if (check.noDefaultFeatures ?? cargo.noDefaultFeatures) args.push('--no-default-features');
+    const features = check.features ?? cargo.features;
+    if (features === 'all') args.push('--all-features');
+    else if (Array.isArray(features) && features.length) args.push('--features', features.join(','));
+    if (Array.isArray(check.extraArgs)) args.push(...check.extraArgs);
+    clippyOnSaveArgs = args;
+  }
   return rustSettings(options);
 }
 
@@ -264,9 +277,9 @@ async function formatDocument(request) {
 function handleLsp(message) {
   if (message.method === 'initialize') {
     initializeId = message.id;
-    const options = message.params.initializationOptions ?? {};
-    clientOptionsKey = JSON.stringify(options);
-    settings = applySettings(options);
+    initialOptions = message.params.initializationOptions ?? {};
+    clientOptionsKey = JSON.stringify(initialOptions);
+    settings = applySettings(initialOptions);
     message.params.initializationOptions = settings;
   } else if (message.method === 'initialized') {
     send(message);
@@ -281,8 +294,7 @@ function handleLsp(message) {
     const key = JSON.stringify(options);
     if (key === clientOptionsKey) return;
     clientOptionsKey = key;
-    settings = options && typeof options === 'object' && ('check' in options || 'checkOnSave' in options)
-      ? applySettings(options) : rustSettings(options);
+    settings = applySettings(options);
     notifyConfiguration();
     return;
   } else if (message.method === 'textDocument/didOpen') {
@@ -302,9 +314,9 @@ function handleLsp(message) {
     const key = fileUri(filePath(message.params.textDocument.uri));
     documents.delete(key);
     documentVersions.delete(key);
-  } else if (message.method === 'textDocument/didSave' && clippyOnSave) {
+  } else if (message.method === 'textDocument/didSave' && clippyOnSaveArgs) {
     const path = filePath(message.params.textDocument.uri);
-    if (path?.endsWith('.rs')) postMessage({ type: 'clippy-on-save', path });
+    if (path?.endsWith('.rs')) postMessage({ type: 'clippy-on-save', path, args: clippyOnSaveArgs });
   } else if (message.method === 'textDocument/formatting') {
     return formatDocument(message);
   } else if (message.method === 'textDocument/codeAction') {

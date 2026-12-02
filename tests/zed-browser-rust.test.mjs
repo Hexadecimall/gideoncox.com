@@ -413,6 +413,53 @@ test('the shipped rust-analyzer accepts project changes during its initialize ha
   });
 });
 
+test('Clippy save checks combine initial Cargo features with current workspace settings', { timeout: 20000 }, async t => {
+  const { WorkerHost } = await import('./fixtures/zed-worker-host.mjs');
+  const { readFile } = await import('node:fs/promises');
+  const { gunzipSync } = await import('node:zlib');
+  const runtime = new URL('../editor/runtime/rust/', import.meta.url);
+  const [wasmModule, stdlib] = await Promise.all([
+    readFile(new URL('rust-analyzer.wasm.gz', runtime)).then(bytes => WebAssembly.compile(gunzipSync(bytes))),
+    loadBundledLibrary(),
+  ]);
+  const worker = new WorkerHost(new URL('worker.js', runtime));
+  t.after(() => worker.terminate());
+  const file = root + '/src/lib.rs';
+  const send = message => worker.postMessage({ type: 'lsp', message: { jsonrpc: '2.0', ...message } });
+  const save = () => send({ method: 'textDocument/didSave', params: { textDocument: { uri: 'file://' + file } } });
+  const configure = settings => send({ method: 'workspace/didChangeConfiguration', params: { settings } });
+  const checks = [];
+  await new Promise((resolve, reject) => {
+    worker.onerror = reject;
+    worker.onmessage = ({ data }) => {
+      if (data.type === 'failed') return reject(new Error(data.message));
+      if (data.type === 'ready') {
+        send({ id: 1, method: 'initialize', params: { processId: null, rootUri: 'file://' + root, capabilities: {},
+          initializationOptions: { cargo: { features: ['fast'], allTargets: false }, check: { command: 'clippy' } },
+        } });
+      } else if (data.message?.id === 1 && data.message.result?.capabilities) {
+        send({ method: 'initialized', params: {} });
+        configure({ check: { workspace: false, features: 'all', extraArgs: ['--', '-D', 'warnings'] } });
+        save();
+        configure({ checkOnSave: false });
+        save();
+        configure({});
+        save();
+        send({ method: 'shutdown', id: 2, params: null });
+      } else if (data.type === 'clippy-on-save') {
+        checks.push([data.path, data.args]);
+      } else if (data.message?.id === 2 && data.message.result === null) {
+        resolve();
+      }
+    };
+    worker.postMessage({ type: 'start', root, files: [...fileMap({ 'src/lib.rs': '' })], wasmModule, stdlib });
+  });
+  assert.deepEqual(checks, [
+    [file, ['--all-features', '--', '-D', 'warnings']],
+    [file, ['--workspace', '--features', 'fast']],
+  ]);
+});
+
 test('concurrent Rust diagnostics and navigation resolve the edited buffer after startup', { timeout: 20000 }, async t => {
   const { WorkerHost } = await import('./fixtures/zed-worker-host.mjs');
   const { readFile } = await import('node:fs/promises');

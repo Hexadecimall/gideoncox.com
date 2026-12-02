@@ -3,8 +3,8 @@ import { installNativeTerminal } from './native-terminal.js?v=ark-lists-1';
 import { installNativeHost } from './native-host.js?v=git-ignore-dirs-1';
 import { BrowserPython } from './browser-python.js?v=pyright-start-1';
 import { BrowserClangd } from './browser-clangd.js?v=live-flags-1';
-import { BrowserRust } from './browser-rust.js?v=registry-file-diagnostics-1';
-import { BrowserRunBridge } from './browser-run.js?v=cargo-keep-going-1';
+import { BrowserRust } from './browser-rust.js?v=clippy-save-settings-1';
+import { BrowserRunBridge } from './browser-run.js?v=clippy-save-settings-1';
 import { BrowserGit } from './browser-git.js?v=git-ignore-dirs-1';
 import { openBrowserDatabase } from './browser-database.js?v=history-1';
 
@@ -31,7 +31,7 @@ async function prepareLma(zed) {
 }
 
 export async function prepareEditorServices(zed, notifyDatabase) {
-  const rust = new BrowserRust(zed, undefined, (root, path) => builds.scheduleRustCheck(root, path));
+  const rust = new BrowserRust(zed, undefined, (root, path, args) => builds.scheduleRustCheck(root, path, args));
   const builds = new BrowserRunBridge(zed, undefined, (root, result) => rust.publishCargo(root, result));
   globalThis.zedBrowserGit = new BrowserGit();
   const terminal = installNativeTerminal(builds, zed);

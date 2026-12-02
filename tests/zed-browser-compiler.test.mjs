@@ -310,6 +310,12 @@ test('Clippy reads native project lint configuration and returns source diagnost
   assert.equal(result.fetched.has('rustc.wasm.gz'), false);
   assert.match(result.output, /use of a disallowed\/placeholder name `blocked_name`/);
   assert.ok(result.cargoDiagnostics[0].items.some(item => item.code === 'clippy::disallowed_names' && item.severity === 2));
+  const saved = await run({ command: 'browser-rust', target: 'clippy', script: 'main.rs',
+    programArgs: ['--workspace', '--all-targets', '--', '-Dclippy::bool_comparison'],
+    files: { 'main.rs': 'fn ready() -> bool { true } fn main() { assert!(ready() == true); }' },
+  });
+  assert.ok(saved.code > 0);
+  assert.ok(saved.cargoDiagnostics[0].items.some(item => item.code === 'clippy::bool_comparison' && item.severity === 1));
 });
 
 test('terminal Clippy selects workspace members and applies lint levels to integration tests', async () => {
@@ -332,6 +338,10 @@ test('terminal Clippy selects workspace members and applies lint levels to integ
   const allowed = await run({ ...options, programArgs: ['-pflagged', '--test', 'status', '--', '--allow=clippy::bool_comparison'] });
   assert.equal(allowed.code, 0, allowed.output);
   assert.deepEqual(allowed.cargoDiagnostics, []);
+  const saved = await run({ ...options, cargoDirectory: undefined, script: 'clean/src/lib.rs',
+    programArgs: ['--workspace', '--all-targets', '--', '-Dclippy::bool_comparison'] });
+  assert.equal(saved.code, 101, saved.output);
+  assert.deepEqual(saved.cargoDiagnostics, denied.cargoDiagnostics);
   const help = await run({ ...options, programArgs: ['--help'] });
   assert.match(help.output, /Usage: cargo clippy/);
   assert.equal(help.cargoDiagnostics, undefined);

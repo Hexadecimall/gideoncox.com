@@ -10,7 +10,7 @@ const PROGRAMS = new Map([
   ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=clang-source-links-1',
     targets: CLANG_TARGETS }],
   ['browser-zig', { label: 'Zig', worker: '/editor/runtime/compiler/worker.js?v=6', targets: ['wasi'] }],
-  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-keep-going-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test', 'cargo-bench'] }],
+  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=clippy-save-settings-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test', 'cargo-bench'] }],
 ]);
 const SESSION_PREFIX = 'browser-run:';
 const MAX_FILE = 2 * 1024 * 1024;
@@ -379,9 +379,9 @@ export class BrowserRunBridge {
     return id;
   }
 
-  scheduleRustCheck(root, path) {
+  scheduleRustCheck(root, path, args) {
     if (typeof path !== 'string' || !path.endsWith('.rs') || !projectPath(path, root)) return;
-    this.pendingRustChecks.set(root, { root, path });
+    this.pendingRustChecks.set(root, { root, path, args });
     this.queueRustCheck();
   }
 
@@ -404,9 +404,11 @@ export class BrowserRunBridge {
       if (this.pendingRustChecks.size) this.queueRustCheck();
       return;
     }
-    const id = await this.open({ cwd: root, command: 'browser-rust', args: [path, 'clippy'],
-      env: { ZED_BROWSER_SOURCE: new TextDecoder().decode(bytes) } });
-    this.backgroundClippy = { id, root, path };
+    const id = await this.start({
+      root, cwd: root, command: 'browser-rust', target: 'clippy',
+      script: path, source: bytes, programArgs: pending.args,
+    });
+    this.backgroundClippy = { id, ...pending };
     try {
       while (!(await this.read(id)).ended) { /* Drain output without opening a task terminal. */ }
     } finally {

@@ -303,7 +303,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = job.target === 'cargo-info' && !job.script ? undefined : relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-keep-going-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=clippy-save-settings-1');
   const manifest = source && findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -347,8 +347,8 @@ async function rustBuild(job, settings, output) {
   if (job.target === 'clippy') {
     print(output, `Checking ${manifest ?? source} with Clippy`);
     const { code, diagnostics, buildOutput } = manifest
-      ? await buildCargo({ clippy: true, clippyArgs: job.cargoDirectory ? job.programArgs ?? [] : undefined })
-      : await checkRustFile(project.dir, source, output);
+      ? await buildCargo({ clippy: true, clippyArgs: job.programArgs })
+      : await checkRustFile(project.dir, source, output, job.programArgs);
     if (diagnostics) {
       const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
       postMessage({ diagnosticSource: 'clippy', cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics),

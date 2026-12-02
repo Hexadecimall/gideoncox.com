@@ -22,7 +22,7 @@ function loadRustRuntime(signal) {
 }
 
 export class BrowserRust extends BrowserLanguageServer {
-  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=rust-file-diagnostics-1', { type: 'module' }),
+  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=clippy-save-settings-1', { type: 'module' }),
     checkOnSave, loadRuntime = loadRustRuntime) {
     super(zed, {
       command: 'rust-analyzer', makeWorker,
@@ -83,7 +83,7 @@ export class BrowserRust extends BrowserLanguageServer {
     server.ready.then(ready => {
       if (!ready || server.exitCode !== null) return;
       server.worker.addEventListener('message', ({ data }) => {
-        if (data?.type === 'clippy-on-save' && server.exitCode === null) this.checkOnSave?.(server.root, data.path);
+        if (data?.type === 'clippy-on-save' && server.exitCode === null) this.checkOnSave?.(server.root, data.path, data.args);
       });
     });
     this.refreshBuildOutput(server);

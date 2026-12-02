@@ -234,13 +234,21 @@ Compiler suggestions marked machine-applicable appear in Zed’s Quick Fix menu.
 Each file in a suggested edit must still match the checked source.
 
 To check on save, set `check.command` to `clippy` in the Rust Analyzer
-initialization options in `settings.json`:
+initialization options in `settings.json`. The browser passes the workspace, target,
+feature, and extra argument settings to Cargo. For example, this also checks integration
+tests and reports Clippy warnings as errors.
 
 ```json
 {
   "lsp": {
     "rust-analyzer": {
-      "initialization_options": { "check": { "command": "clippy" } }
+      "initialization_options": {
+        "check": {
+          "command": "clippy",
+          "allTargets": true,
+          "extraArgs": ["--", "-D", "warnings"]
+        }
+      }
     }
   }
 }

@@ -357,14 +357,15 @@ function workspaceArtifacts(project, cargoMessages, root) {
   return { workspace: project.workspace_root.slice(PROJECT.length + 1), files: [...files] };
 }
 
-export async function checkRustFile(directory, source, output) {
+export async function checkRustFile(directory, source, output, args = []) {
+  const { lints } = clippyArguments(args);
   const compiler = await loadRustToolchain(CLIPPY);
   const root = compilerWorkspace(directory, compiler.sysroot);
   const diagnostics = [];
   const result = await runCompiler(compiler.wasmModule, root, {
     program: RUSTC, cwd: PROJECT, env: [`CLIPPY_CONF_DIR=${PROJECT}`],
     args: ['--edition=2021', '--target', TARGET, '-Cpanic=abort', '--emit=metadata',
-      '--error-format=json', `${PROJECT}/${source}`, '-o', `${BUILD}/program.rmeta`],
+      '--error-format=json', ...lints, `${PROJECT}/${source}`, '-o', `${BUILD}/program.rmeta`],
   }, undefined, ['clippy-driver']);
   collectDiagnostics(result.stderr, PROJECT, diagnostics);
   const stderr = rustTerminalOutput(output);
