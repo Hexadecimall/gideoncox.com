@@ -1,4 +1,4 @@
-import { QwenToolStream, qwenToolPrompt } from './qwen-tools.js?v=diagnostics-1';
+import { QwenToolStream, qwenToolPrompt } from './qwen-tools.js?v=desktop-tools-1';
 
 const MODEL_CONTEXT_TOKENS = 8192;
 const OUTPUT_BYTES = 4096;

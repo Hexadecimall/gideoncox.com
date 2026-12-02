@@ -462,3 +462,127 @@ test('desktop LMA only connects to loopback and streams the selected model', asy
     { done: true, finishReason: 'stop', promptTokens: 4, completionTokens: 1 },
   ]);
 });
+
+test('desktop LMA reassembles streamed tool calls and sends their results with the original IDs', async t => {
+  const bodies = [];
+  const tools = ['read_file', 'diagnostics'].map(name => ({ type: 'function', function: {
+    name, parameters: { type: 'object', properties: { path: { type: 'string' }, offset: { type: 'integer', format: 'uint32', minimum: 0 } } },
+  } }));
+  const delta = (index, id, name, args) => ({ index, id, function: { name, arguments: args } });
+  const events = [
+    { delta: { tool_calls: [delta(1, 'second', 'diag', '{"path":"'), delta(0, 'first', 'read_', '{"path":"')] } },
+    { delta: { tool_calls: [delta(0, '', 'file', 'hello.rs"}'), delta(1, '', 'nostics', 'hello.rs"}')] } },
+    { finish_reason: 'tool_calls' },
+  ];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/v1/models')) return Response.json({ data: [{ id: 'local' }] });
+    bodies.push(JSON.parse(options.body));
+    const choices = bodies.length === 1 ? events : [{ delta: { content: 'Done' }, finish_reason: 'stop' }];
+    const text = choices.map(choice => 'data: ' + JSON.stringify({ choices: [choice] })).join('\r\n\r\n');
+    return new Response(text + '\r\n\r\ndata: [DONE]\r\n\r\n');
+  });
+  let reply;
+  const connection = new DesktopLma((id, data) => {
+    const event = JSON.parse(data);
+    if (event.error) reply.reject(Error(event.error));
+    if (event.toolCall) reply.calls.push(event.toolCall);
+    if (event.done) reply.resolve({ calls: reply.calls, reason: event.finishReason });
+  });
+  const messages = [{ role: 'user', content: 'Check hello.rs' }];
+  function generate(id, toolChoice, availableTools = tools) {
+    reply = { ...Promise.withResolvers(), calls: [] };
+    connection.start(id, { desktopModel: 'local', tools: availableTools, messages, toolChoice });
+    return reply.promise;
+  }
+  await connection.connect('http://127.0.0.1:8080');
+  const first = await generate('turn1', 'required');
+  assert.equal(first.reason, 'tool_calls');
+  assert.deepEqual(first.calls.map(c => [c.id, c.name, c.arguments.path]), [
+    ['first', 'read_file', 'hello.rs'], ['second', 'diagnostics', 'hello.rs'],
+  ]);
+  messages.push({ role: 'assistant', content: '', toolCalls: first.calls },
+    { role: 'tool', toolCallId: 'second', content: 'No diagnostics' },
+    { role: 'tool', toolCallId: 'first', content: 'fn main() {}' });
+  assert.equal((await generate('turn2', 'none')).reason, 'stop');
+  assert.deepEqual(bodies[0].tools.map(tool => tool.function.name), ['read_file', 'diagnostics']);
+  assert.deepEqual(bodies[0].tools[0].function.parameters.properties, { path: { type: 'string' }, offset: { type: 'integer', minimum: 0 } });
+  assert.equal(bodies[0].tool_choice, 'required');
+  assert.equal(bodies[1].tool_choice, 'none');
+  assert.deepEqual(bodies[1].messages.slice(1), [
+    { role: 'assistant', content: '', tool_calls: first.calls.map(call => ({
+      id: call.id, type: 'function', function: { name: call.name, arguments: '{"path":"hello.rs"}' },
+    })) },
+    { role: 'tool', tool_call_id: 'second', content: 'No diagnostics' },
+    { role: 'tool', tool_call_id: 'first', content: 'fn main() {}' },
+  ]);
+  await generate('title', 'auto', []);
+  assert.equal(bodies[2].tool_choice, 'none');
+  assert.deepEqual(bodies[2].tools.map(tool => tool.function.name), ['read_file', 'diagnostics']);
+  assert.deepEqual(bodies[2].messages, bodies[1].messages);
+  await generate('new-profile', 'auto', tools.slice(0, 1));
+  assert.deepEqual(bodies[3].tools.map(tool => tool.function.name), ['read_file']);
+  assert.ok(!bodies[3].messages.some(message => message.role === 'tool' || message.tool_calls));
+  assert.equal(JSON.parse(bodies[3].messages[2].content).results[0].content, 'No diagnostics');
+
+});
+
+test('desktop LMA rejects the whole tool batch if any call is incomplete or unavailable', async t => {
+  let choices;
+  t.mock.method(globalThis, 'fetch', async url => url.endsWith('/v1/models')
+    ? Response.json({ data: [{ id: 'local' }] })
+    : new Response('data: ' + JSON.stringify({ choices: [choices] }) + '\n\ndata: [DONE]\n\n'));
+  const calls = [];
+  let finish;
+  const local = new DesktopLma((_, data) => {
+    const event = JSON.parse(data);
+    if (event.toolCall) calls.push(event.toolCall);
+    if (event.error || event.done) finish(event);
+  });
+  await local.connect('http://127.0.0.1:8080');
+  const first = { index: 0, id: 'first', function: { name: 'read_file', arguments: '{}' } };
+  const options = { desktopModel: 'local', messages: [], tools: [{ function: { name: 'read_file' } }] };
+  for (const [extra, reason] of [
+    [{ index: 1, id: 'second', function: { name: 'removed_tool', arguments: '{}' } }, 'tool_calls'],
+    [{ ...first, index: 1 }, 'tool_calls'],
+    [{ index: 1, id: 'second', function: { name: 'read_file', arguments: '{' } }, 'tool_calls'],
+    [null, 'length'],
+  ]) {
+    choices = { delta: { tool_calls: extra ? [first, extra] : [first] }, finish_reason: reason };
+    const result = new Promise(resolve => { finish = resolve; });
+    local.start('turn', options);
+    assert.ok((await result).error);
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('desktop LMA queues background work and cancels it when the connection closes', async t => {
+  const started = [];
+  let finish;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/v1/models')) return Response.json({ data: [{ id: 'local' }] });
+    started.push(JSON.parse(options.body).messages[0].content);
+    return new Promise((resolve, reject) => {
+      finish = () => resolve(new Response('data: [DONE]\n\n'));
+      options.signal.addEventListener('abort', () => reject(options.signal.reason));
+    });
+  });
+  const events = [];
+  const local = new DesktopLma((id, data) => events.push([id, JSON.parse(data)]));
+  await local.connect('http://127.0.0.1:8080');
+  const start = id => local.start(id, { desktopModel: 'local', messages: [{ role: 'user', content: id }] });
+  start('agent');
+  start('cancelled');
+  start('title');
+  start('pending');
+  assert.equal(local.cancel('cancelled'), true);
+  assert.deepEqual(started, ['agent']);
+  finish();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(started, ['agent', 'title']);
+  local.disconnect();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(events.filter(([id, event]) => id === 'agent' && event.done).length, 1);
+  assert.deepEqual(events.filter(([, event]) => event.error).map(([id]) => id).sort(), ['pending', 'title']);
+  assert.deepEqual(started, ['agent', 'title']);
+});

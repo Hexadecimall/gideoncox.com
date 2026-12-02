@@ -11,7 +11,7 @@ const MODEL_TOOL_DESCRIPTIONS = {
   list_directory: 'List the files in a project directory.',
   read_file: 'Read the contents of a project file.',
 };
-const SCHEMA_ANNOTATIONS = new Set(['$schema', 'title', 'description', 'examples', 'default']);
+const SCHEMA_ANNOTATIONS = new Set(['$schema', 'title', 'description', 'examples', 'default', 'format']);
 
 function promptText(value) {
   // Content must not supply model role tokens or tool delimiters.
@@ -46,7 +46,7 @@ function modelSchema(schema) {
       : [key, modelSchema(value)]));
 }
 
-function modelTool(tool) {
+export function compactProjectTool(tool) {
   const { name, description, parameters } = tool.function;
   return {
     type: tool.type,
@@ -62,7 +62,7 @@ export function qwenToolPrompt(messages, tools, { disableThinking = false } = {}
   if (tools.length) {
     sections.push(
       '\n\n# Tools\n\nUse these functions to assist the user. Their signatures appear below.\n<tools>\n',
-      tools.map(tool => promptJson(modelTool(tool))).join('\n'),
+      tools.map(tool => promptJson(compactProjectTool(tool))).join('\n'),
       '\n</tools>\n\nWrap every function call in <tool_call></tool_call> tags:\n',
       '<tool_call>\n{"name": <function-name>, "arguments": <args-json-object>}\n</tool_call>',
     );

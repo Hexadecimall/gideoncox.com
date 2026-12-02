@@ -54,10 +54,10 @@ export interface InitOutput {
     readonly realloc: (a: number, b: number) => number;
     readonly wasm_thread_entry_point: (a: number) => void;
     readonly terminal_project_fs: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
+    readonly lma_worker_event: (a: number, b: number, c: number, d: number) => void;
     readonly editor_text: (a: number) => void;
     readonly list_browser_paths: () => number;
     readonly list_files: () => number;
-    readonly lma_worker_event: (a: number, b: number, c: number, d: number) => void;
     readonly open_file: (a: number, b: number) => number;
     readonly read_browser_file: (a: number, b: number) => number;
     readonly save_file: (a: number, b: number) => number;
@@ -97,7 +97,7 @@ export interface InitOutput {
     readonly iswpunct: (a: number) => number;
     readonly iswupper: (a: number) => number;
     readonly iswxdigit: (a: number) => number;
-    readonly __wasm_bindgen_func_elem_181822: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly __wasm_bindgen_func_elem_179001: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly __wasm_bindgen_func_elem_71773: (a: number, b: number, c: number, d: number) => void;
     readonly __wasm_bindgen_func_elem_71790: (a: number, b: number, c: number, d: number) => void;
     readonly __wasm_bindgen_func_elem_166518: (a: number, b: number, c: number) => void;

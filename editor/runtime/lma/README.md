@@ -38,4 +38,4 @@ With an LMA build that supports `LMA_ZED_ORIGIN`, start a local server with this
 LMA_ZED_ORIGIN=https://gideoncox.com lma s MODEL
 ```
 
-In the provider settings, click **Connect** for `http://127.0.0.1:8080`, enter an API key if the server requires one, and select a model marked **Desktop** in the Agent Panel. The server address is saved. The key and connection last until the page reloads. Desktop models provide Agent chat. Browser model removal affects the browser’s cache.
+In the provider settings, click **Connect** for `http://127.0.0.1:8080`, enter an API key if the server requires one, and select a model marked **Desktop** in the Agent Panel. The server address is saved. The key and connection last until the page reloads. Desktop LMA supports Agent chat and function calls with a server that accepts OpenAI-compatible tools. The active Agent profile can offer file reads, directory listings, path search, text search, and diagnostics. Zed runs the selected tool and sends its result back to the local model. Browser model removal affects the browser’s cache.
