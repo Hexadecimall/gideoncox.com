@@ -10,6 +10,48 @@ static int check_branch_name(const char *name)
     return name[0] != '-' && git_branch_name_is_valid(&valid, name) == 0 && valid;
 }
 
+static int remote_default(git_repository *repo, const char *head_name, const char *prefix)
+{
+    git_reference *head = NULL, *target = NULL;
+    int found = 0;
+    if (git_reference_lookup(&head, repo, head_name) == 0 &&
+        git_reference_type(head) == GIT_REFERENCE_SYMBOLIC &&
+        git_reference_resolve(&target, head) == 0) {
+        const char *name = git_reference_name(target);
+        size_t length = strlen(prefix);
+        if (!strncmp(name, prefix, length) && name[length]) {
+            git_wasi_field(name + length);
+            found = 1;
+        }
+    }
+    git_reference_free(target);
+    git_reference_free(head);
+    return found;
+}
+
+int git_wasi_default_branch(git_repository *repo, int include_remote)
+{
+    if (remote_default(repo, "refs/remotes/upstream/HEAD", include_remote ? "refs/remotes/" : "refs/remotes/upstream/") ||
+        remote_default(repo, "refs/remotes/origin/HEAD", include_remote ? "refs/remotes/" : "refs/remotes/origin/"))
+        return 0;
+
+    git_config *config = NULL;
+    const char *configured = NULL;
+    if (git_repository_config_snapshot(&config, repo) == 0)
+        git_config_get_string(&configured, config, "init.defaultbranch");
+    const char *candidates[] = { configured, "main", "master" };
+    for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
+        git_reference *branch = NULL;
+        if (candidates[i] && git_branch_lookup(&branch, repo, candidates[i], GIT_BRANCH_LOCAL) == 0) {
+            git_wasi_field(candidates[i]);
+            git_reference_free(branch);
+            break;
+        }
+    }
+    git_config_free(config);
+    return 0;
+}
+
 static int check_switch_state(git_repository *repo)
 {
     if (git_repository_state(repo) == GIT_REPOSITORY_STATE_NONE)

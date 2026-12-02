@@ -6,7 +6,7 @@ const READ_OPERATIONS = new Set([
   'head', 'status', 'branches', 'show', 'read-index', 'read-head', 'read-tree', 'read-blob',
   'resolve', 'diff', 'diff-stat', 'blame-revision', 'blame-buffer', 'history',
   'search-commits', 'read-commit', 'commit-files',
-  'remotes', 'branch-remote', 'stash-list', 'remotes-containing-head',
+  'remotes', 'branch-remote', 'default-branch', 'stash-list', 'remotes-containing-head',
 ]);
 
 function needsOnlyTrackedContents(operations) {
@@ -38,7 +38,7 @@ function blameFiles(snapshot, operations) {
 }
 
 export class BrowserGit {
-  constructor(makeWorker = () => new Worker('/editor/runtime/git/worker.js?v=commit-options-1', { type: 'module' })) {
+  constructor(makeWorker = () => new Worker('/editor/runtime/git/worker.js?v=default-branch-1', { type: 'module' })) {
     this.makeWorker = makeWorker;
     this.pending = new Map();
     this.nextId = 0;
@@ -101,7 +101,7 @@ export class BrowserGit {
       const selectContents = includeTree && needsOnlyTrackedContents(operations)
         ? snapshot => this.trackedPaths(snapshot) : undefined;
       const configOnly = !includeTree && operations.every(([operation]) =>
-        operation === 'remotes' || operation === 'branch-remote');
+        operation === 'remotes' || operation === 'branch-remote' || operation === 'default-branch');
       const selectFiles = includeTree && operations.every(([op]) => op === 'blame-buffer' || op === 'blame-revision')
         ? snapshot => blameFiles(snapshot, operations) : undefined;
       entries = await folders.gitSnapshot(root, includeTree, { selectContents, selectFiles, configOnly });

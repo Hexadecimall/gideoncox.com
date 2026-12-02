@@ -93,6 +93,31 @@ test('the browser Git worker can reopen a repository and preserve its real Git i
   const initialSha = outputs[7].slice(0, -1);
   assert.match(initialSha, /^[a-f0-9]{40}$/);
 
+  async function defaultBranches(entries) {
+    const result = await run(entries, [['default-branch', 'false'], ['default-branch', 'true']]);
+    assert.equal(result.metadata, null);
+    return result.results.map(bytes => decoder.decode(bytes).replace(/\0$/, ''));
+  }
+  const ref = name => ['.git/' + name, encoder.encode(initialSha + '\n')];
+  const symbolic = (name, target) => ['.git/' + name, encoder.encode('ref: ' + target + '\n')];
+  const originHead = symbolic('refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
+  const upstreamHead = symbolic('refs/remotes/upstream/HEAD', 'refs/remotes/upstream/release/stable');
+  const originRefs = [originHead, ref('refs/remotes/origin/trunk')];
+  assert.deepEqual(await defaultBranches(initial.metadata), ['main', 'main']);
+  assert.deepEqual(await defaultBranches([...initial.metadata, ...originRefs]), ['trunk', 'origin/trunk']);
+  assert.deepEqual(await defaultBranches([...initial.metadata, ...originRefs, upstreamHead]), ['trunk', 'origin/trunk']);
+  assert.deepEqual(await defaultBranches([...initial.metadata, ...originRefs, upstreamHead,
+    ['.git/packed-refs', encoder.encode(initialSha + ' refs/remotes/upstream/release/stable\n')],
+  ]), ['release/stable', 'upstream/release/stable']);
+
+  const configuredDefault = initial.metadata.map(([name, bytes]) => [name, name === '.git/config'
+    ? encoder.encode(decoder.decode(bytes) + '\n[init]\n  defaultBranch = stable\n') : bytes]);
+  assert.deepEqual(await defaultBranches(configuredDefault), ['main', 'main']);
+  assert.deepEqual(await defaultBranches([...configuredDefault, ref('refs/heads/stable')]), ['stable', 'stable']);
+  const unborn = (await run([], [['init', 'topic']])).metadata;
+  assert.deepEqual(await defaultBranches(unborn), ['', '']);
+  assert.deepEqual(await defaultBranches([...unborn, ref('refs/heads/master')]), ['master', 'master']);
+
   const committer = 'Release Editor <editor@example.invalid>';
   const withCommitter = initial.metadata.map(([name, bytes]) => [name, name === '.git/config'
     ? encoder.encode(decoder.decode(bytes) + '\n[user]\nname = Release Editor\nemail = editor@example.invalid\n') : bytes]);
@@ -638,10 +663,13 @@ test('the browser Git worker can reopen a repository and preserve its real Git i
   assert.deepEqual(reads, []);
   const remoteReads = [];
   const remoteMount = await folders.mount(folderFixture([
-    ...trackingConfig,
+    ...trackingConfig, ...originRefs,
     ['.git/objects/pack/large.fixture', new Uint8Array(17 * 1024 * 1024)],
   ], remoteReads));
-  const diskRemotes = await mountedGit.requestSelectedFolder(remoteMount, false, [['remotes'], ['branch-remote', 'main', 'fetch']]);
+  const diskRemotes = await mountedGit.requestSelectedFolder(remoteMount, false, [
+    ['remotes'], ['branch-remote', 'main', 'fetch'], ['default-branch', 'true'],
+  ]);
+  assert.equal(decoder.decode(diskRemotes.results[2]), 'origin/trunk\0');
   assert.equal(decoder.decode(diskRemotes.results[1]), 'origin\0');
   assert.match(decoder.decode(diskRemotes.results[0]), /https:\/\/github\.com\/example\/project\.git/);
   assert.ok(!remoteReads.some(path => path.startsWith('.git/objects/')));

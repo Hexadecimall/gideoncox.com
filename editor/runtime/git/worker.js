@@ -1,4 +1,4 @@
-import { GitWasiWorktree, MAX_GIT_OUTPUT } from './repository.js?v=commit-options-1';
+import { GitWasiWorktree, MAX_GIT_OUTPUT } from './repository.js?v=default-branch-1';
 
 import { loadVersionedModule } from '../compiler/assets.js?v=rustfmt-cache-1';
 

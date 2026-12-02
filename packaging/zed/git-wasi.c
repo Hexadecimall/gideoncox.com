@@ -597,6 +597,9 @@ int main(int argc, char **argv)
         code = status(repo);
     } else if (!strcmp(argv[1], "head") && argc == 2) {
         code = read_branch(repo);
+    } else if (!strcmp(argv[1], "default-branch") && argc == 3 &&
+        (!strcmp(argv[2], "true") || !strcmp(argv[2], "false"))) {
+        code = git_wasi_default_branch(repo, !strcmp(argv[2], "true"));
     } else if (!strcmp(argv[1], "branches") && argc == 2) {
         code = list_branches(repo);
     } else if (!strcmp(argv[1], "remotes") && argc == 2) {
