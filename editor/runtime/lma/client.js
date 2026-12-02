@@ -1,7 +1,7 @@
 import {
   deleteModel, hasCachedModel, importModel, installedModels, installModel, modelFiles, recommendedModel, searchModels,
 } from './model-cache.js?v=model-download-5';
-import { DesktopLma } from './desktop.js?v=loopback-https-1';
+import { DesktopLma } from './desktop.js?v=generation-1';
 import { downloadWarning, memoryWarning } from './resource-warning.js?v=1';
 
 const MAX_QUEUED = 8;

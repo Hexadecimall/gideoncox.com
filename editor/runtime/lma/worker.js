@@ -112,7 +112,7 @@ async function complete(job, { prompt, messages, tools = [], qwenToolChat = fals
   maxTokens, temperature = 0, seed = 0, stop = [] }) {
   if (!loaded) throw new Error('Load a GGUF model first.');
   if (qwenToolChat && modelKind !== 'agent') throw new Error('Load the Qwen3 model to use tools.');
-  if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 256
+  if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > MODEL_CONTEXT_TOKENS
       || !Number.isFinite(temperature) || temperature < 0 || temperature > 2
       || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
     throw new Error('Invalid completion request.');

@@ -437,6 +437,34 @@ test('desktop LMA distinguishes HTTP access failures, certificate setup and time
   await assert.rejects(local.connect('https://127.0.0.1:8443'), /timed out/);
 });
 
+test('desktop LMA forwards the Agent output budget and optional stop sequences', async t => {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/v1/models')) return Response.json({ data: [{ id: 'local' }] });
+    requests.push(JSON.parse(options.body));
+    return new Response('data: {"choices":[{"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+  });
+  const replies = new Map();
+  const connection = new DesktopLma((id, data) => {
+    const event = JSON.parse(data);
+    if (event.done) replies.get(id).resolve();
+    if (event.error) replies.get(id).reject(Error(event.error));
+  });
+  await connection.connect('http://127.0.0.1:8080');
+  for (const stop of [[], ['</answer>', '\nEND']]) {
+    const id = String(requests.length);
+    const reply = Promise.withResolvers();
+    replies.set(id, reply);
+    connection.start(id, { messages: [{ role: 'user', content: 'Continue.' }], desktopModel: 'local',
+      stop, maxTokens: 512, temperature: 0.25 });
+    await reply.promise;
+  }
+  assert.equal(requests[0].max_tokens, 512);
+  assert.equal(requests[0].temperature, 0.25);
+  assert.equal(Object.hasOwn(requests[0], 'stop'), false);
+  assert.deepEqual(requests[1].stop, ['</answer>', '\nEND']);
+});
+
 test('desktop LMA only connects to loopback and streams the selected model', async t => {
   assert.throws(() => desktopUrl('https://example.com'), /this computer/);
   assert.throws(() => desktopUrl('http://localhost:8080/other'), /this computer/);

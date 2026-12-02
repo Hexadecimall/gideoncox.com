@@ -87,6 +87,7 @@ function chatRequest(options) {
     ...(tools.length ? { tools, tool_choice: offered.size ? options.toolChoice ?? 'auto' : 'none' } : {}),
     temperature: options.temperature,
     max_tokens: options.maxTokens,
+    ...(options.stop?.length ? { stop: options.stop } : {}),
     stream: true,
     stream_options: { include_usage: true },
   };
