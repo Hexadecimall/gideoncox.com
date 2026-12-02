@@ -4,14 +4,15 @@ const decoder = new TextDecoder();
 const pathDecoder = new TextDecoder('utf-8', { fatal: true });
 const READ_OPERATIONS = new Set([
   'head', 'status', 'branches', 'show', 'read-index', 'read-head', 'read-tree', 'read-blob',
-  'resolve', 'diff', 'diff-stat', 'blame-revision', 'blame-buffer', 'history',
+  'resolve', 'diff', 'diff-stat', 'tree-diff', 'diff-merge-base', 'blame-revision', 'blame-buffer', 'history',
   'search-commits', 'read-commit', 'commit-files',
   'remotes', 'branch-remote', 'default-branch', 'stash-list', 'remotes-containing-head',
 ]);
 
-function needsOnlyTrackedContents(operations) {
+function canSelectWorktreeContents(operations) {
   return operations.length > 0 && operations.every(([operation, range]) =>
-    operation === 'status' || (operation === 'diff' || operation === 'diff-stat') && (range === 'index-worktree' || range === 'head-worktree'));
+    operation === 'status' || operation === 'diff-merge-base' || (operation === 'tree-diff' && range === 'worktree')
+    || (operation === 'diff' || operation === 'diff-stat') && (range === 'index-worktree' || range === 'head-worktree'));
 }
 
 // Blame uses committed blobs or the editor's supplied buffer. Only author
@@ -38,7 +39,7 @@ function blameFiles(snapshot, operations) {
 }
 
 export class BrowserGit {
-  constructor(makeWorker = () => new Worker('/editor/runtime/git/worker.js?v=default-branch-1', { type: 'module' })) {
+  constructor(makeWorker = () => new Worker('/editor/runtime/git/worker.js?v=branch-diff-1', { type: 'module' })) {
     this.makeWorker = makeWorker;
     this.pending = new Map();
     this.nextId = 0;
@@ -73,17 +74,28 @@ export class BrowserGit {
     this.pending.clear();
   }
 
-  async trackedPaths(snapshot) {
+  async trackedPaths(snapshot, operations) {
     const config = snapshot.find(([name]) => name === '.git/config')?.[1];
     // Custom ignore rules, worktree configuration, and included config files can
     // refer to arbitrary paths that need their real contents in the snapshot.
     if (config && /excludesfile|attributesfile|include|worktree|objectformat/i.test(decoder.decode(config))) return undefined;
     const index = snapshot.find(([name]) => name === '.git/index')?.[1];
-    if (!index) return new Set();
-    const { results: [paths] } = await this.send([['.git/index', index.slice()]], [['index-paths']], null);
-    if (paths === null) return undefined;
-    try { return new Set(pathDecoder.decode(paths).split('\0').filter(Boolean)); }
-    catch { return undefined; }
+    const queries = operations.filter(([op, range]) => op === 'tree-diff' && range === 'worktree')
+      .map(([, , base, head]) => ['tree-diff', 'index-deletions', base, head]);
+    // A file absent from the index may have been recreated since the common
+    // ancestor. Read those candidates in addition to the currently tracked files.
+    if (!queries.length && !index) return new Set();
+    const metadata = queries.length ? structuredClone(snapshot) : [['.git/index', index.slice()]];
+    if (index) queries.unshift(['index-paths']);
+    const { results } = await this.send(metadata, queries, null);
+    const paths = new Set();
+    for (const bytes of results) {
+      if (bytes === null) return undefined;
+      try {
+        for (const path of pathDecoder.decode(bytes).split('\0')) if (path) paths.add(path);
+      } catch { return undefined; }
+    }
+    return paths;
   }
 
   async requestSelectedFolder(root, includeTree, operations, input) {
@@ -98,8 +110,8 @@ export class BrowserGit {
     this.folderSnapshots++;
     let entries;
     try {
-      const selectContents = includeTree && needsOnlyTrackedContents(operations)
-        ? snapshot => this.trackedPaths(snapshot) : undefined;
+      const selectContents = includeTree && canSelectWorktreeContents(operations)
+        ? snapshot => this.trackedPaths(snapshot, operations) : undefined;
       const configOnly = !includeTree && operations.every(([operation]) =>
         operation === 'remotes' || operation === 'branch-remote' || operation === 'default-branch');
       const selectFiles = includeTree && operations.every(([op]) => op === 'blame-buffer' || op === 'blame-revision')

@@ -648,6 +648,11 @@ int main(int argc, char **argv)
         code = git_wasi_raw_commit(repo, argv[2]);
     } else if (!strcmp(argv[1], "commit-files") && argc == 4) {
         code = git_wasi_commit_files(repo, argv[2], !strcmp(argv[3], "true"));
+    } else if (argc == 5 && !strcmp(argv[1], "tree-diff") &&
+        (!strcmp(argv[2], "index-deletions") || !strcmp(argv[2], "worktree") || !strcmp(argv[2], "merge-base") || !strcmp(argv[2], "since"))) {
+        code = git_wasi_branch_diff(repo, argv[2], argv[3], argv[4], 0);
+    } else if (argc == 3 && !strcmp(argv[1], "diff-merge-base")) {
+        code = git_wasi_branch_diff(repo, "worktree", argv[2], "HEAD", 1);
     } else if (argc == 3 && (!strcmp(argv[1], "diff") || !strcmp(argv[1], "diff-stat")) &&
         (!strcmp(argv[2], "head-index") || !strcmp(argv[2], "head-worktree") || !strcmp(argv[2], "index-worktree"))) {
         code = diff(repo, argv[2], !strcmp(argv[1], "diff-stat"));

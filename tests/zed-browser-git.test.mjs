@@ -692,6 +692,93 @@ test('the browser Git worker can reopen a repository and preserve its real Git i
   assert.ok(reads.includes('generated/.gitignore'));
   assert.ok(!reads.includes('generated/ignored.bin') && !reads.includes('untracked.txt'));
 
+  await t.test('branch comparisons use the common ancestor and include tracked worktree edits', async () => {
+    const file = (name, contents) => [name, encoder.encode(contents)];
+    const baseOnly = file('main-only.txt', 'only on main\n');
+    const advanced = await run([...initial.metadata, tracked, ignored, baseOnly], [
+      ['stage', baseOnly[0]], ['commit', ...identity, 'Advance main'],
+    ]);
+    const topicName = 'topic file.txt';
+    const topicFile = file(topicName, 'committed on topic\n');
+    const topic = await run([...initial.metadata, tracked, ignored, topicFile], [
+      ['stage', topicName], ['commit', ...identity, 'Advance topic'],
+    ]);
+    const branchHistory = new Map(advanced.metadata);
+    for (const [name, bytes] of topic.metadata) {
+      if (name === '.git/refs/heads/main') branchHistory.set('.git/refs/heads/topic', bytes);
+      else branchHistory.set(name, bytes);
+    }
+    branchHistory.set('.git/HEAD', encoder.encode('ref: refs/heads/topic\n'));
+    const worktree = [tracked, ignored, file(topicName, 'working on topic\n'), file('scratch.txt', 'untracked')];
+    function treeEntries(bytes) {
+      const fields = decoder.decode(bytes).split('\0');
+      assert.equal(fields.pop(), '');
+      const entries = {};
+      for (let i = 0; i < fields.length; i += 2) {
+        const match = /^:[0-7]{6} [0-7]{6} ([a-f0-9]{40}) [a-f0-9]{40} ([AMD])$/.exec(fields[i]);
+        assert.ok(match, fields[i]);
+        entries[fields[i + 1]] = [match[2], match[1]];
+      }
+      return entries;
+    }
+    const zero = '0'.repeat(40);
+    const branchChanges = await run([...branchHistory, ...worktree], [
+      ['tree-diff', 'merge-base', 'main', 'topic'], ['tree-diff', 'since', 'main', 'topic'],
+      ['tree-diff', 'worktree', 'main', 'HEAD'], ['diff-merge-base', 'main'],
+    ]);
+    assert.equal(branchChanges.metadata, null);
+    assert.equal(branchChanges.worktree, null);
+    assert.deepEqual(treeEntries(branchChanges.results[0]), { [topicName]: ['A', zero] });
+    const direct = treeEntries(branchChanges.results[1]);
+    assert.deepEqual(Object.keys(direct).sort(), [baseOnly[0], topicName]);
+    assert.equal(direct[baseOnly[0]][0], 'D');
+    assert.deepEqual(treeEntries(branchChanges.results[2]), { [topicName]: ['A', zero] });
+    const branchPatch = decoder.decode(branchChanges.results[3]);
+    assert.match(branchPatch, /\+working on topic/);
+    assert.doesNotMatch(branchPatch, /only on main|scratch.txt|committed on topic/);
+    const stagedEdit = await run([...branchHistory, ...worktree, file(path, 'staged edit\n')], [['stage', path]]);
+    const undone = await run([...stagedEdit.metadata, ...worktree], [
+      ['tree-diff', 'worktree', 'main', 'HEAD'], ['diff-merge-base', 'main'],
+    ]);
+    assert.equal(treeEntries(undone.results[0])[path], undefined);
+    assert.ok(!decoder.decode(undone.results[1]).includes(path));
+    const stagedAddition = file('staged.txt', 'addition');
+    const stagedRepo = await run([...branchHistory, ...worktree, stagedAddition], [
+      ['stage-deletion', path], ['stage', stagedAddition[0]],
+    ]);
+    const changedCopy = file(path, 'recreated\n');
+    async function stagedComparison(copy, ignoreRules = ignored) {
+      const entries = [...stagedRepo.metadata, ignoreRules, topicFile, stagedAddition];
+      if (copy) entries.push(copy);
+      return treeEntries((await run(entries, [['tree-diff', 'worktree', 'main', 'HEAD']])).results[0]);
+    }
+    const branchDeletion = await stagedComparison();
+    assert.equal(branchDeletion[path][0], 'D');
+    assert.equal(branchDeletion[path][1], createHash('sha1').update('blob 4\0one\n').digest('hex'));
+    assert.deepEqual(branchDeletion[stagedAddition[0]], ['A', zero]);
+    assert.equal((await stagedComparison(tracked))[path], undefined);
+    assert.deepEqual((await stagedComparison(changedCopy))[path], ['M', branchDeletion[path][1]]);
+    assert.deepEqual((await stagedComparison(changedCopy, file('.gitignore', '/source/\n')))[path], branchDeletion[path]);
+    await assert.rejects(run([...branchHistory], [['tree-diff', 'merge-base', 'absent', 'topic']]), /Comparing Git revisions/);
+    const independent = await run([baseOnly], [['init', 'isolated'], ['stage', baseOnly[0]], ['commit', ...identity, 'Separate root']]);
+    const separateHistories = new Map([...independent.metadata.filter(([name]) => name.startsWith('.git/objects/') || name === '.git/refs/heads/isolated'), ...branchHistory]);
+    await assert.rejects(run([...separateHistories], [['diff-merge-base', 'isolated']]), /Comparing Git revisions/);
+
+    const branchReads = [];
+    const branchMount = await folders.mount(folderFixture([
+      ...stagedRepo.metadata, ignored, topicFile, stagedAddition, changedCopy,
+      ['build/large.bin', new Uint8Array(17 * 1024 * 1024)],
+    ], branchReads));
+    const diskComparison = await mountedGit.requestSelectedFolder(branchMount, true, [
+      ['tree-diff', 'worktree', 'main', 'HEAD'], ['diff-merge-base', 'main'],
+    ]);
+    assert.deepEqual(treeEntries(diskComparison.results[0]), await stagedComparison(changedCopy));
+    assert.ok(branchReads.includes(path));
+    assert.ok(!branchReads.includes('build/large.bin'));
+    assert.equal(diskComparison.metadata, null);
+    assert.equal(diskComparison.worktree, null);
+  });
+
   const fullDiff = await mountedGit.requestSelectedFolder(snapshotPath, true, [['diff', 'head-worktree']]);
   assert.match(decoder.decode(fullDiff.results[0]), /\+Line edited outside the editor\./);
   const blameReads = [];

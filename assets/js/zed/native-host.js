@@ -1,7 +1,7 @@
 import { isPythonStubPath } from './python-stubs.js';
 import { isSdkPath } from '../../../editor/runtime/clangd/sdk-paths.js';
 import { isBrowserProject } from './paths.js?v=local-folders-1';
-import { isDevicePath, LocalFolders } from './local-folders.js?v=watch-priority-1';
+import { isDevicePath, LocalFolders } from './local-folders.js?v=branch-diff-1';
 
 function encode(bytes) {
   let text = '';

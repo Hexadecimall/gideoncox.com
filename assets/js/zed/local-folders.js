@@ -371,7 +371,6 @@ export class LocalFolders {
     let followsIncludes = false;
     let bytes = 0;
     let trackedPaths;
-    if (includeTree) directories.push(['', root]);
 
     for (let index = 0; index < directories.length; index++) {
       const [parent, directory] = directories[index];
@@ -438,6 +437,8 @@ export class LocalFolders {
         isolatedConfig.set(diskConfig, contents.length);
         snapshot.push([name, isolatedConfig]);
       }
+      // Content selection can inspect refs and objects as well as the index.
+      if (includeTree && !worktree && index + 1 === directories.length) directories.push(['', root]);
       if (watchGitDirectory) {
         this.watches.get(this.rootFor(path))?.remember(`${path}/${parent}`, 'directory', directoryRevision(gitNames));
       }

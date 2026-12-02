@@ -5,6 +5,7 @@
 
 int git_wasi_fail(const char *operation);
 void git_wasi_field(const char *value);
+int git_wasi_branch_diff(git_repository *repo, const char *mode, const char *base_ref, const char *head_ref, int patch);
 int git_wasi_history(git_repository *repo, const char *scope, const char *value, const char *order);
 int git_wasi_search(git_repository *repo, const char *scope, const char *value, const char *mode, const char *query);
 int git_wasi_raw_commit(git_repository *repo, const char *revision);
