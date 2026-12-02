@@ -578,6 +578,12 @@ int main(int argc, char **argv)
     if (git_libgit2_init() < 0)
         return git_wasi_fail("Starting Git");
 
+    /* A WASI mapping copies bytes from disk. Keep pack lookups small even
+       when a single repository pack contains years of unrelated history. */
+    if (git_libgit2_opts(GIT_OPT_SET_MWINDOW_SIZE, (size_t)1024 * 1024) < 0 ||
+        git_libgit2_opts(GIT_OPT_SET_MWINDOW_MAPPED_LIMIT, (size_t)8 * 1024 * 1024) < 0)
+        return git_wasi_fail("Configuring Git pack reads");
+
     git_repository *repo = NULL;
     int code;
     if (!strcmp(argv[1], "index-paths") && argc == 2) {

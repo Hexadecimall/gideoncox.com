@@ -7,6 +7,9 @@ const MAX_GIT_SNAPSHOT_BYTES = 16 * 1024 * 1024;
 const MAX_GIT_ENTRIES = 8192;
 const UNUSED_GIT_DIRECTORIES = new Set(['hooks', 'logs', 'lfs', 'modules', 'worktrees']);
 const GIT_REFRESH_FILES = new Set(['.git/HEAD', '.git/index', '.git/packed-refs', '.git/config']);
+// Loose objects and pack data are immutable. Pass the disk-backed File to the
+// worker so inspecting HEAD does not read the project's entire history.
+const DISK_GIT_OBJECT = /^\.git\/objects\/(?:[a-f0-9]{2}\/[a-f0-9]{38}|pack\/pack-[a-f0-9]{40}\.(?:pack|idx))$/;
 const WORKTREE_GIT_FILES = new Set(['.gitignore', '.gitattributes', '.gitmodules']);
 const ACCESS = { mode: 'readwrite' };
 
@@ -418,6 +421,10 @@ export class LocalFolders {
         }
         if (name === '.git/objects/info/alternates' && file.size) {
           throw new Error('Git object stores outside the selected repository are unavailable.');
+        }
+        if (DISK_GIT_OBJECT.test(name)) {
+          snapshot.push([name, file]);
+          continue;
         }
         const config = name === '.git/config';
         bytes += file.size + (config ? diskConfig.length : 0);

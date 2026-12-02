@@ -1,9 +1,23 @@
 import { ConsoleStdout, Directory, File, OpenDirectory, OpenFile, PreopenDirectory, wasi } from '../rust/wasi/index.js';
-import { writeFile } from '../terminal-wasi.js';
+import { placeFile, ReadOnlyFile, writeFile } from '../terminal-wasi.js?v=disk-git-1';
 import WASI from '../rust/wasi/wasi.js?v=utf8-argv-1';
 
 const decoder = new TextDecoder();
 export const MAX_GIT_OUTPUT = 32 * 1024 * 1024;
+
+// WASI reads synchronously inside the dedicated Git worker. Keep the File
+// disk-backed until libgit2 asks for a range, including seeks into packfiles.
+class DiskObjectBytes {
+  constructor(file) {
+    this.file = file;
+    this.byteLength = file.size;
+  }
+
+  slice(start, end) {
+    this.reader ??= new FileReaderSync();
+    return new Uint8Array(this.reader.readAsArrayBuffer(this.file.slice(start, end)));
+  }
+}
 
 function readlink(path) {
   const { ret } = this.path_lookup(path, 0);
@@ -84,7 +98,8 @@ export class GitWasiWorktree {
   }
 
   write(path, bytes) {
-    if (!validPath(path) || (bytes !== null && !(bytes instanceof Uint8Array))) {
+    const diskObject = bytes instanceof Blob && typeof path === 'string' && path.startsWith('.git/objects/');
+    if (!validPath(path) || (bytes !== null && !(bytes instanceof Uint8Array) && !diskObject)) {
       throw new Error('Invalid Git snapshot entry.');
     }
     if (bytes === null) {
@@ -97,7 +112,11 @@ export class GitWasiWorktree {
     } else {
       const { inode_obj: entry } = this.repository.path_lookup(path, 0);
       if (entry instanceof Directory) throw new Error('Conflicting Git snapshot paths.');
-      writeFile(this.repository.dir, '/' + path, bytes, !this.changeWorktree && !isMetadata(path));
+      if (diskObject) {
+        placeFile(this.repository.dir, '/' + path, new ReadOnlyFile(new DiskObjectBytes(bytes)));
+      } else {
+        writeFile(this.repository.dir, '/' + path, bytes, !this.changeWorktree && !isMetadata(path));
+      }
     }
   }
 

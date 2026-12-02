@@ -682,6 +682,38 @@ test('the browser Git worker can reopen a repository and preserve its real Git i
   assert.equal(decoder.decode(diskHistory.results[2]), '');
   assert.ok(reads.includes('.git/config'));
   assert.ok(!reads.includes(newPath) && !reads.includes('.git/hooks/unused'));
+  await t.test('mounted history reads loose objects on demand in the WASI worker', async t => {
+    const unused = '.git/objects/00/' + '0'.repeat(38);
+    const mount = await folders.mount(folderFixture([
+      ...initial.metadata, [unused, new Uint8Array(17 * 1024 * 1024)],
+    ], []));
+    const snapshot = await folders.gitSnapshot(mount, false);
+    const diskObjects = snapshot.filter(([, value]) => value instanceof Blob);
+    assert.ok(diskObjects.length > 1);
+    assert.equal(new Map(diskObjects).get(unused).size, 17 * 1024 * 1024);
+
+    // Node has no FileReaderSync. Supply the same synchronous range interface
+    // over fixture bytes and record which objects libgit2 actually requests.
+    const contents = new Map(initial.metadata);
+    const accesses = new Set();
+    class FixtureReader {
+      readAsArrayBuffer(range) { return range; }
+    }
+    globalThis.FileReaderSync = FixtureReader;
+    t.after(() => { delete globalThis.FileReaderSync; });
+    for (const [name, file] of diskObjects) {
+      t.mock.method(file, 'slice', (start, end) => {
+        accesses.add(name);
+        assert.notEqual(name, unused);
+        return contents.get(name).slice(start, end).buffer;
+      });
+    }
+    const head = await run(snapshot, [['read-head', path]]);
+    assert.equal(decoder.decode(head.results[0]), 'one\n');
+    assert.ok(accesses.size > 0);
+    await assert.rejects(run(snapshot, [['stage', path]]), /read-only/);
+  });
+
   const diskStatus = await mountedGit.requestSelectedFolder(snapshotPath, true, [['status'], ['diff', 'index-worktree']]);
   assert.equal(diskStatus.metadata, null);
   assert.equal(diskStatus.worktree, null);

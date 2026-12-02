@@ -39,7 +39,7 @@ function blameFiles(snapshot, operations) {
 }
 
 export class BrowserGit {
-  constructor(makeWorker = () => new Worker('/editor/runtime/git/worker.js?v=branch-diff-1', { type: 'module' })) {
+  constructor(makeWorker = () => new Worker('/editor/runtime/git/worker.js?v=disk-git-1', { type: 'module' })) {
     this.makeWorker = makeWorker;
     this.pending = new Map();
     this.nextId = 0;
@@ -134,7 +134,7 @@ export class BrowserGit {
     const buffers = new Set();
     if (input) buffers.add(input.buffer);
     for (const [, bytes] of entries) {
-      if (bytes) buffers.add(bytes.buffer);
+      if (bytes instanceof Uint8Array) buffers.add(bytes.buffer);
     }
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => this.stop(new Error('The browser Git worker did not respond.')), TIMEOUT);

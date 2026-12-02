@@ -24,10 +24,10 @@ export function writeFile(root, path, data, readonly = false) {
 
 const readOnlyError = () => wasi.ERRNO_BADF;
 
-class ArchiveFile extends File {
+export class ReadOnlyFile extends File {
   constructor(bytes) {
     super([], { readonly: true });
-    // The archive owns these bytes for the lifetime of the mount.
+    // Reads and seeks only need byteLength and slice. Keep the original backing store.
     this.data = bytes;
   }
 
@@ -43,7 +43,7 @@ class ArchiveFile extends File {
 }
 
 export function mountArchive(root, entries) {
-  for (const [path, bytes] of entries) placeFile(root, '/' + path, new ArchiveFile(bytes));
+  for (const [path, bytes] of entries) placeFile(root, '/' + path, new ReadOnlyFile(bytes));
 }
 
 export class TerminalOutput {

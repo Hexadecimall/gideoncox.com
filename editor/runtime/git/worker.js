@@ -1,4 +1,4 @@
-import { GitWasiWorktree, MAX_GIT_OUTPUT } from './repository.js?v=branch-diff-1';
+import { GitWasiWorktree, MAX_GIT_OUTPUT } from './repository.js?v=disk-git-1';
 
 import { loadVersionedModule } from '../compiler/assets.js?v=rustfmt-cache-1';
 
@@ -22,6 +22,21 @@ const writesMetadata = new Set([
 
 const MAX_GIT_INPUT = 16 * 1024 * 1024;
 
+// Some worker runtimes only expose asynchronous Blob reads. Retain the
+// original snapshot budget when the WASI host cannot read directly from disk.
+async function prepareEntries(entries, mutation) {
+  if (!entries.some(([, value]) => value instanceof Blob)) return entries;
+  if (mutation) throw new Error('Disk-backed Git objects are read-only.');
+  if (typeof FileReaderSync === 'function') return entries;
+  const size = entries.reduce((sum, [, value]) => sum + (value?.size ?? value?.byteLength ?? 0), 0);
+  if (size > MAX_GIT_INPUT) throw new Error('This browser cannot read large Git object stores incrementally.');
+  const result = [];
+  for (const [name, value] of entries) {
+    result.push([name, value instanceof Blob ? new Uint8Array(await value.arrayBuffer()) : value]);
+  }
+  return result;
+}
+
 self.addEventListener('message', async ({ data: { id, entries, operations, input = null } }) => {
   try {
     engine ??= loadEngine().catch(error => {
@@ -35,7 +50,8 @@ self.addEventListener('message', async ({ data: { id, entries, operations, input
       : input === null;
     if (!validInput) throw new Error('Invalid Git file content.');
     const checkout = operations.some(([operation]) => writesWorktree.has(operation));
-    const repo = new GitWasiWorktree(await engine, entries, checkout);
+    const mutation = operations.some(([operation]) => writesMetadata.has(operation));
+    const repo = new GitWasiWorktree(await engine, await prepareEntries(entries, mutation), checkout);
     const results = [];
     let outputLength = 0;
     for (const [operation, ...args] of operations) {
@@ -44,7 +60,7 @@ self.addEventListener('message', async ({ data: { id, entries, operations, input
       if (outputLength > MAX_GIT_OUTPUT) throw new Error('Git output exceeded the browser limit.');
       results.push(result);
     }
-    const metadata = operations.some(([operation]) => writesMetadata.has(operation)) ? [...repo.metadata()] : null;
+    const metadata = mutation ? [...repo.metadata()] : null;
     const worktree = checkout ? repo.worktreeChanges(entries) : null;
     const buffers = new Set(results.filter(Boolean).map(bytes => bytes.buffer));
     for (const [, bytes] of [...(metadata ?? []), ...(worktree?.changed ?? [])]) {
