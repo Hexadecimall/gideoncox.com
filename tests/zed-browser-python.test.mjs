@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { BrowserPython } from '../assets/js/zed/browser-python.js';
 import { applyDocumentChanges, documentReplacement, LspFrames, lspFrame } from '../assets/js/zed/lsp-stream.js';
 import { WorkerHost } from './fixtures/zed-worker-host.mjs';
-import { initSync, PositionEncoding, Workspace } from '../assets/vendor/ruff/ruff_wasm.js';
+import { initSync, formatProjectFile } from '../assets/vendor/ruff/0.17.6-project-1/ruff_wasm.js';
 
 test('LSP frames preserve split Unicode bytes and multiple messages', () => {
   const first = { jsonrpc: '2.0', method: 'text', params: 'π 🐍' };
@@ -38,7 +38,7 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
     read_browser_file: async path => encode.encode(contents.get(path)),
   };
   const vendor = new URL('../assets/vendor/pyright/', import.meta.url);
-  const ruff = new URL('../assets/vendor/ruff/ruff_wasm_bg.wasm', import.meta.url);
+  const ruff = new URL('../assets/vendor/ruff/0.17.6-project-1/ruff_wasm_bg.wasm', import.meta.url);
   const diskWrites = [];
   const makeWorker = () => {
     const worker = new WorkerHost(new URL('pyright.worker.js', vendor));
@@ -51,14 +51,9 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
   };
   const python = new BrowserPython(fs, makeWorker,
     async () => JSON.parse(await readFile(new URL('typeshed-stdlib.json', vendor), 'utf8')),
-    async (text, options) => {
+    async (text, project, path) => {
       initSync({ module: await readFile(ruff) });
-      const workspace = new Workspace(options, PositionEncoding.Utf16);
-      try {
-        return workspace.format(text);
-      } finally {
-        workspace.free();
-      }
+      return formatProjectFile(text, path, project);
     });
   context.after(() => python.close());
   const command = 'zed-browser-pyright';
@@ -166,6 +161,11 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
       textDocument: { uri }, options: { tabSize: 4, insertSpaces: true },
     } });
     assert.equal((await reply(14))[0].newText, "message = 'hi 🐍'\nprint(message)\n");
+    contents.set(root + '/ruff.toml', '[format]\nexclude = ["main.py"]');
+    await send({ id: 15, method: 'textDocument/formatting', params: {
+      textDocument: { uri }, options: { tabSize: 4, insertSpaces: true },
+    } });
+    assert.deepEqual(await reply(15), []);
     const stdlibUri = 'file://' + root + '/library.py';
     await send({ method: 'textDocument/didOpen', params: {
       textDocument: { uri: stdlibUri, languageId: 'python', version: 1, text: 'from json import dumps\ndumps(3)\n' },

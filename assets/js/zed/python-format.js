@@ -1,4 +1,4 @@
-const WORKER = '/editor/runtime/python/format-worker.js?v=2';
+const WORKER = '/editor/runtime/python/format-worker.js?v=ruff-paths-1';
 
 let formatter;
 let nextRequest = 0;
@@ -11,7 +11,7 @@ function stop(message) {
   pending.clear();
 }
 
-export function formatPython(text, options) {
+export function formatPython(text, project, path) {
   if (!formatter) {
     formatter = new Worker(WORKER, { type: 'module' });
     formatter.onmessage = ({ data }) => {
@@ -27,7 +27,7 @@ export function formatPython(text, options) {
   return new Promise((resolve, reject) => {
     const id = ++nextRequest;
     pending.set(id, { resolve, reject });
-    formatter.postMessage({ id, text, options });
+    formatter.postMessage({ id, text, project, path });
   });
 }
 

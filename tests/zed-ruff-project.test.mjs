@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { projectFormatOptions } from '../assets/js/zed/ruff-project.js';
 
+import { readFile } from 'node:fs/promises';
+import { initSync, formatProjectFile } from '../assets/vendor/ruff/0.17.6-project-1/ruff_wasm.js';
+
+initSync({ module: await readFile(new URL('../assets/vendor/ruff/0.17.6-project-1/ruff_wasm_bg.wasm', import.meta.url)) });
 const root = '/home/web/project';
 const source = root + '/src/main.py';
 const fallback = { 'indent-width': 8, format: { 'indent-style': 'tab' } };
@@ -27,11 +31,11 @@ test('Ruff discovers the nearest settings and follows explicit config inheritanc
     [root + '/base.toml', 'indent-width = 2\n[format]\nline-ending = "cr-lf"'],
   ]);
   const read = () => projectFormatOptions(workspace(files), root, source, fallback);
-  assert.deepEqual(await read(), { 'indent-width': 2, format: { 'line-ending': 'cr-lf', 'quote-style': 'single' } });
+  assert.equal(formatProjectFile('if True:\n    print("hi")', source, await read()), "if True:\r\n  print('hi')\r\n");
   files.set(root + '/src/pyproject.toml', '[project]\nname="example"\n[tool.ruff]\nline-length=60');
-  assert.deepEqual(await read(), { 'line-length': 60, format: {} });
+  assert.deepEqual((await read()).layers.map(layer => layer.options), [{ 'line-length': 60 }]);
   files.clear();
-  assert.equal(await read(), fallback);
+  assert.deepEqual((await read()).layers, [{ options: fallback }]);
 });
 
 test('Ruff configuration errors preserve the open document and stay inside the worktree', async () => {
@@ -48,5 +52,41 @@ test('Ruff configuration errors preserve the open document and stay inside the w
     files.set(config, contents);
     await assert.rejects(projectFormatOptions(fs, root, source, fallback), error);
   }
-  assert.equal(await projectFormatOptions(fs, root, root + '/../main.py', fallback), fallback);
+  assert.deepEqual((await projectFormatOptions(fs, root, root + '/../main.py', fallback)).layers, [{ options: fallback }]);
+});
+
+test('Ruff resolves exclusions relative to each config and checks excluded parents before parsing', async () => {
+  const files = new Map([
+    [root + '/ruff.toml', 'extend = "configs/base.toml"\nextend-exclude = ["**/{old,new}/gen?.py"]'],
+    [root + '/configs/base.toml', 'extend-exclude = ["generated/shard[0-9]"]\n[format]\nexclude = ["*.skip.py"]'],
+  ]);
+  async function run(name, text) {
+    const path = root + '/' + name;
+    return formatProjectFile(text, path, await projectFormatOptions(workspace(files), root, path, fallback));
+  }
+  for (const path of ['src/old/gen1.py', 'configs/generated/shard4/deep/a.py', 'src/bad.skip.py', '.venv/lib/a.py']) {
+    assert.equal(await run(path, 'incomplete ('), 'incomplete (');
+  }
+  for (const path of ['src/new/gen12.py', 'generated/shard4/a.py', 'src/main.py']) {
+    assert.equal(await run(path, 'a=3'), 'a = 3\n');
+  }
+  files.set(root + '/ruff.toml', 'exclude = []');
+  assert.equal(await run('.venv/lib/a.py', 'a=3'), 'a = 3\n');
+});
+
+test('Ruff formats stubs and uses per-file targets and project Python requirements', async () => {
+  const files = new Map([[root + '/pyproject.toml',
+    '[project]\nrequires-python = ">=3.8, <4"\n[tool.ruff]\nline-length = 45\n[tool.ruff.per-file-target-version]\n"modern.py" = "py311"']]);
+  const format = async (name, text) => {
+    const path = root + '/' + name;
+    return formatProjectFile(text, path, await projectFormatOptions(workspace(files), root, path, fallback));
+  };
+  const block = 'with open("first-long-filename") as a, open("second-long-filename") as b:\n    pass';
+  assert.match(await format('modern.py', block), /^with \(\n/);
+  assert.match(await format('legacy.py', block), /^with open\(/);
+  files.set(root + '/ruff.toml', 'line-length = 45');
+  assert.match(await format('legacy.py', block), /^with open\(/);
+  const stub = 'def first(): ...\ndef second(): ...\nanswer=42';
+  assert.match(await format('types.pyi', stub), /second\(\): \.\.\.\n\nanswer = 42/);
+  assert.match(await format('types.py', stub), /second\(\): \.\.\.\n\n\nanswer = 42/);
 });

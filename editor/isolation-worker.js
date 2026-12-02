@@ -11,6 +11,9 @@ const runtimeFiles = [
 self.addEventListener('install', () => self.skipWaiting());
 
 function isVersionedLanguageAsset(url) {
+  if (/^\/assets\/vendor\/ruff\/0\.17\.6-project-1\/ruff_wasm(?:\.js|_bg\.wasm)$/.test(url.pathname)) {
+    return !url.search;
+  }
   return (url.pathname === '/assets/vendor/pyright/pyright.worker.js'
     || url.pathname === '/assets/vendor/pyright/typeshed-stdlib.json'
     || url.pathname === '/assets/vendor/ruff/ruff_wasm.js'

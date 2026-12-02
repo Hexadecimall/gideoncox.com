@@ -1,7 +1,7 @@
 import { isBrowserProject } from './paths.js?v=local-folders-1';
 import { isLanguageProject, projectFiles, readLanguageFile } from './browser-language-server.js?v=lsp-start-retry-1';
 import { joinBytes, LspFrames, lspFrame } from './lsp-stream.js';
-import { applyDocumentChanges, documentReplacement, formatPython } from './python-format.js?v=ruff-edits-1';
+import { applyDocumentChanges, documentReplacement, formatPython } from './python-format.js?v=ruff-paths-1';
 import { PYRIGHT_VERSION as VERSION, PythonStubs, translateStubUris } from './python-stubs.js';
 
 const VENDOR = new URL('../../vendor/pyright/', import.meta.url);
@@ -119,9 +119,10 @@ class PyrightProcess {
       if (Number.isInteger(options?.tabSize) && options.tabSize > 0 && options.tabSize <= 32) {
         settings['indent-width'] = options.tabSize;
       }
-      const { projectFormatOptions } = await import('./ruff-project.js');
-      const projectSettings = await projectFormatOptions(this.zed, this.root, filePath(uri), settings);
-      const formatted = await this.format(text, projectSettings);
+      const { projectFormatOptions } = await import('./ruff-project.js?v=path-1');
+      const path = filePath(uri);
+      const projectSettings = await projectFormatOptions(this.zed, this.root, path, settings);
+      const formatted = await this.format(text, projectSettings, path);
       if (this.documents.get(uri) !== text) {
         send({ error: { code: -32801, message: 'The document changed during formatting.' } });
       } else send({ result: documentReplacement(text, formatted) });

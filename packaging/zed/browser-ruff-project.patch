@@ -1,0 +1,97 @@
+--- a/crates/ruff_wasm/src/lib.rs
++++ b/crates/ruff_wasm/src/lib.rs
+@@ -261,8 +261,80 @@
+             LogLevel::Info => log::Level::Info,
+             LogLevel::Warn => log::Level::Warn,
+             LogLevel::Error => log::Level::Error,
++        }
++    }
++}
++
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase")]
++struct FormatProject {
++    root: std::path::PathBuf,
++    layers: Vec<FormatLayer>,
++    requires_python: Option<String>,
++}
++
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase")]
++struct FormatLayer {
++    path: Option<std::path::PathBuf>,
++    options: Options,
++    requires_python: Option<String>,
++}
++
++#[wasm_bindgen(js_name = formatProjectFile)]
++pub fn format_project_file(source: &str, file: &str, project: JsValue) -> Result<String, Error> {
++    let _guard = ValueSourceGuard::new(ValueSource::Cli, false);
++    let project: FormatProject = serde_wasm_bindgen::from_value(project).map_err(into_error)?;
++    let mut combined: Option<Configuration> = None;
++    for layer in project.layers {
++        let path = layer.path.as_deref();
++        let directory = path.and_then(Path::parent).unwrap_or(&project.root);
++        let mut options = layer.options;
++        if options.target_version.is_none() {
++            if let Some(specification) = layer.requires_python {
++                options.target_version =
++                    ruff_workspace::pyproject::target_from_specifier(&specification)
++                        .map_err(into_error)?;
++            }
++        }
++        let config = Configuration::from_options(options, path, directory).map_err(into_error)?;
++        combined = Some(match combined {
++            Some(child) => child.combine(config),
++            None => config,
++        });
++    }
++    let mut config = combined.ok_or_else(|| Error::new("Missing Ruff settings."))?;
++    if config.target_version.is_none() {
++        if let Some(specification) = project.requires_python {
++            config.target_version =
++                ruff_workspace::pyproject::target_from_specifier(&specification)
++                    .map_err(into_error)?
++                    .map(Into::into);
+         }
+     }
++    let settings = config.into_settings(&project.root).map_err(into_error)?;
++    let file = Path::new(file);
++    if ruff_workspace::resolver::match_any_exclusion(
++        file,
++        &settings.file_resolver,
++        None,
++        Some(&settings.formatter.exclude),
++    )
++    .is_some()
++    {
++        return Ok(source.to_owned());
++    }
++    let ruff_python_ast::SourceType::Python(kind) =
++        settings.formatter.extension.get_source_type(file)
++    else {
++        return Ok(source.to_owned());
++    };
++    let options = settings
++        .formatter
++        .to_format_options(kind, source, Some(file));
++    let printed =
++        ruff_python_formatter::format_module_source(source, options).map_err(into_error)?;
++    Ok(printed.into_code())
+ }
+ 
+ #[wasm_bindgen]
+--- a/crates/ruff_workspace/src/pyproject.rs
++++ b/crates/ruff_workspace/src/pyproject.rs
+@@ -233,6 +233,11 @@
+     None
+ }
+ 
++/// Infer the formatter target for an in-memory project declaration.
++pub fn target_from_specifier(value: &str) -> Result<Option<PythonVersion>> {
++    Ok(get_minimum_supported_version(&value.parse()?))
++}
++
+ /// Infer the minimum supported [`PythonVersion`] from a `requires-python` specifier.
+ fn get_minimum_supported_version(requires_version: &VersionSpecifiers) -> Option<PythonVersion> {
+     /// Truncate a version to its major and minor components.

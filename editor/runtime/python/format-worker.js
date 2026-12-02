@@ -1,14 +1,12 @@
-import init, { PositionEncoding, Workspace } from '../../../assets/vendor/ruff/ruff_wasm.js?v=0.17.6';
+import init, { formatProjectFile } from '../../../assets/vendor/ruff/0.17.6-project-1/ruff_wasm.js';
 
 let ruff;
 
-self.addEventListener('message', async ({ data: { id, text, options } }) => {
+self.addEventListener('message', async ({ data: { id, text, project, path } }) => {
   try {
-    ruff ??= init({ module_or_path: new URL('../../../assets/vendor/ruff/ruff_wasm_bg.wasm?v=0.17.6-1', import.meta.url) });
+    ruff ??= init().catch(error => { ruff = undefined; throw error; });
     await ruff;
-    const workspace = new Workspace(options, PositionEncoding.Utf16);
-    try { postMessage({ id, text: workspace.format(text) }); }
-    finally { workspace.free(); }
+    postMessage({ id, text: formatProjectFile(text, path, project) });
   } catch (error) {
     postMessage({ id, error: error.message || String(error) });
   }

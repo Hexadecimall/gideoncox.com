@@ -1,6 +1,10 @@
 import { parse } from '../../../editor/runtime/rust/toml/parse.js';
 
 const configNames = ['.ruff.toml', 'ruff.toml', 'pyproject.toml'];
+const formatterKeys = [
+  'exclude', 'extend-exclude', 'extension', 'format', 'indent-width', 'line-length',
+  'per-file-target-version', 'preview', 'required-version', 'target-version',
+];
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
 async function readConfig(zed, root, path) {
@@ -19,7 +23,12 @@ function configTable(text, path) {
     const data = parse(text);
     const options = path.endsWith('/pyproject.toml') ? data.tool?.ruff : data;
     if (options !== undefined && !isTable(options)) throw new Error('Expected a Ruff options table.');
-    return options;
+    return {
+      path,
+      options,
+      requiresPython: path.endsWith('/pyproject.toml')
+        ? data.project?.['requires-python'] ?? data.project?.requires_python : undefined,
+    };
   } catch (error) {
     throw new Error(`${path}: ${error.message}`);
   }
@@ -46,47 +55,68 @@ function extendedPath(root, directory, value) {
   return root + '/' + parts.join('/');
 }
 
-// Ruff inherits only explicitly extended configurations. Resolve each reference
-// relative to the file that declares it, including bases in sibling directories.
+// Preserve the directory of every layer. Ruff resolves globs relative to the
+// declaring configuration before it combines the settings from an extend chain.
 export async function projectFormatOptions(zed, root, file, fallback) {
-  if (!file?.startsWith(root + '/') || file.split('/').some(part => part === '.' || part === '..')) return fallback;
+  const defaults = { root, layers: [{ options: fallback }] };
+  if (!file?.startsWith(root + '/') || file.split('/').some(part => part === '.' || part === '..')) return defaults;
+
+  const configs = new Map();
+  async function load(path) {
+    if (!configs.has(path)) {
+      const text = await readConfig(zed, root, path);
+      configs.set(path, text === undefined ? undefined : configTable(text, path));
+    }
+    return configs.get(path);
+  }
+
   let directory = file.slice(0, file.lastIndexOf('/'));
-  let options;
-  let path;
+  let selected;
+  let requiresPython;
   while (true) {
     for (const name of configNames) {
-      path = directory + '/' + name;
-      const text = await readConfig(zed, root, path);
-      if (text !== undefined) options = configTable(text, path);
-      if (options !== undefined) break;
+      const config = await load(directory + '/' + name);
+      if (config?.options !== undefined) {
+        selected = config;
+        break;
+      }
+      requiresPython ??= config?.requiresPython;
     }
-    if (options !== undefined) break;
-    if (directory === root) return fallback;
+    if (selected) break;
+    if (directory === root) return { ...defaults, requiresPython };
     directory = directory.slice(0, directory.lastIndexOf('/'));
   }
 
+  const layers = [];
   const seen = new Set();
-  const chain = [];
+  let config = selected;
   for (;;) {
+    const { path, options = {} } = config;
+    if (seen.has(path)) throw new Error(`Circular Ruff configuration at ${path}`);
     seen.add(path);
     if (options.format !== undefined && !isTable(options.format)) {
       throw new Error(`${path}: expected a [format] table.`);
     }
-    chain.push(options);
+    // Lint-only paths can refer to the host environment. The worker needs
+    // just the options used by Ruff's formatter and file resolver.
+    const formatOptions = Object.fromEntries(formatterKeys.filter(key => Object.hasOwn(options, key))
+      .map(key => [key, options[key]]));
+    layers.push({ path, options: formatOptions, requiresPython: config.requiresPython });
     if (options.extend === undefined) break;
-    path = extendedPath(root, path.slice(0, path.lastIndexOf('/')), options.extend);
-    if (seen.has(path)) throw new Error(`Circular Ruff configuration at ${path}`);
-    const text = await readConfig(zed, root, path);
-    options = text === undefined ? undefined : configTable(text, path);
-    if (options === undefined) throw new Error(`Missing Ruff configuration at ${path}`);
+    const next = extendedPath(root, path.slice(0, path.lastIndexOf('/')), options.extend);
+    config = await load(next);
+    if (!config) throw new Error(`Missing Ruff configuration at ${next}`);
   }
 
-  const settings = { format: {} };
-  for (const options of chain.reverse()) {
-    for (const key of ['line-length', 'indent-width', 'target-version', 'preview']) {
-      if (Object.hasOwn(options, key)) settings[key] = options[key];
-    }
-    settings.format = { ...settings.format, ...options.format };
+  const project = { root: directory, layers };
+  if (layers.some(layer => layer.options['target-version'] !== undefined || layer.requiresPython)) return project;
+  // Search from the selected configuration, which can be above the source.
+  while (true) {
+    // As in Ruff, an unreadable optional fallback does not invalidate a
+    // successfully loaded ruff.toml. Errors in a selected config still surface.
+    const pyproject = await load(directory + '/pyproject.toml').catch(() => undefined);
+    if (pyproject?.requiresPython) return { ...project, requiresPython: pyproject.requiresPython };
+    if (directory === root) return project;
+    directory = directory.slice(0, directory.lastIndexOf('/'));
   }
-  return settings;
 }

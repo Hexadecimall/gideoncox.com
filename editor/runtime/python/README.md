@@ -28,15 +28,15 @@ inside the opened project. Saved changes take effect on the next format.
 Project styles control line length, indentation, quotes, line endings and
 docstring formatting. With no project configuration, the editor supplies
 indentation. The formatter loads on first use and caches its versioned runtime
-for offline editing. File exclusions, per-file target versions, Python stub
-layout and import organization remain outside the browser formatter.
+for offline editing. Ruff checks global and formatter exclusions before parsing
+the file. It formats Python stubs using their filename and resolves the Python
+target from project settings, per-file overrides and `project.requires-python`.
 
-The formatter comes from [Ruff 0.17.6](https://github.com/astral-sh/ruff/tree/0.17.6/crates/ruff_wasm)
-and the corresponding [WebAssembly package](https://www.npmjs.com/package/@astral-sh/ruff-wasm-web/v/0.17.6).
-The package's SHA-512 integrity value is
-`/Pp6yrmV8oLg6cHkMEqYp0E3G+vbFF7lhSmYDMcKLddp2z3iV+y6gn2g4TsJ2+xOGgKR3wOAaOplfqjotmP1gg==`.
-Copy `LICENSE` and `ruff_wasm.js` verbatim. In the WASM asset, replace each
-CI build-root prefix with the same-length relative prefix `./ruff-build/`.
+The worker uses [Ruff 0.17.6](https://github.com/astral-sh/ruff/tree/0.17.6/crates/ruff_wasm).
+To rebuild, run `packaging/zed/build-browser-ruff.sh BUILD_DIRECTORY` with
+Rust 1.98.1, the `wasm32-unknown-unknown` target and wasm-bindgen CLI 0.2.123.
+The script verifies the upstream source, applies the browser entry point and
+writes the JS and WASM files under `BUILD_DIRECTORY/pkg/`.
 
 ## Runtime source
 
