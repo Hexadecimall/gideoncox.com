@@ -18,14 +18,6 @@ function workspacePath(path, sources, mount) {
   return sources.has(relative) ? relative : null;
 }
 
-function findSpan(span, directory, sources, mount) {
-  for (let depth = 0; span && depth < 8; depth++, span = span.expansion?.span) {
-    const path = spanPath(span, directory, sources, mount);
-    if (path) return { path, span };
-  }
-  return null;
-}
-
 function spanPath(span, directory, sources, mount) {
   if (typeof span.file_name !== 'string') return null;
   const file = span.file_name;
@@ -94,12 +86,29 @@ export async function cargoDiagnostics(cwd, files, messages, mount = '/workspace
     }
     return sourceFiles.get(path);
   };
-  function locate(span, directory) {
-    const found = findSpan(span, directory, sources, mount);
-    if (!found) return null;
-    const file = sourceFile(found.path);
-    const range = spanRange(file.lines, found.span);
-    return range && { file, range };
+  function dependencyNoteFile(span, directory) {
+    // WASI rustc can record paths from Cargo's "." preopen as absolute in crate metadata.
+    // Named preopens take precedence. Only use a matching source excerpt for navigation.
+    const path = span.file_name;
+    if (mount !== '/workspace' || typeof path !== 'string' || !path.startsWith('/')
+      || /^\/(?:workspace|build|sysroot|tmp|cargo-home|toolchain|rustc)(?:\/|$)/.test(path)
+      || path.slice(1).split('/').some(part => !part || part === '.' || part === '..')
+      || !Array.isArray(span.text) || !span.text.length
+      || span.text.length !== span.line_end - span.line_start + 1) return null;
+    const file = sourceFile(workspacePath(directory + path, sources, mount));
+    if (!file || !span.text.every((line, i) => typeof line?.text === 'string'
+      && line.text === file.lines[span.line_start - 1 + i])) return null;
+    return file;
+  }
+
+  function locate(span, directory, related = false) {
+    for (let depth = 0; span && depth < 8; depth++, span = span.expansion?.span) {
+      const file = sourceFile(spanPath(span, directory, sources, mount))
+        || (related && dependencyNoteFile(span, directory));
+      const range = file && spanRange(file.lines, span);
+      if (range) return { file, range };
+    }
+    return null;
   }
 
   function add(file, diagnostic) {
@@ -117,7 +126,7 @@ export async function cargoDiagnostics(cwd, files, messages, mount = '/workspace
     const links = [];
     function link(span, label) {
       if (!label || links.length >= 32) return;
-      const location = locate(span, directory);
+      const location = locate(span, directory, true);
       if (location) links.push({ ...location, message: label });
     }
     for (const span of spans) if (!span.is_primary) link(span, span.label);

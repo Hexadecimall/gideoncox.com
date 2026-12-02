@@ -654,6 +654,18 @@ test('Cargo builds the selected Rust binary with a workspace path dependency', a
   assert.equal(file.path, `${cwd}/app/src/bin/other.rs`);
   assert.equal(file.items[0].code, 'E0425');
   assert.equal(file.items[0].severity, 1);
+
+  const mismatch = await run({
+    command: 'browser-rust', script: 'app/src/main.rs',
+    files: { ...files, 'app/src/main.rs': 'fn main() { message::hello("text"); }',
+      'message/src/lib.rs': 'pub fn hello(_: usize) {}' },
+  });
+  assert.notEqual(mismatch.code, 0);
+  const [caller, declaration] = mismatch.cargoDiagnostics;
+  assert.equal(caller.items[0].code, 'E0308');
+  assert.equal(declaration.path, cwd + '/message/src/lib.rs');
+  assert.equal(declaration.items[0].message, 'function defined here');
+  assert.ok(caller.items[0].links.some(link => link.uri === 'file://' + declaration.path));
 });
 
 test('Cargo runs the selected integration test harness and forwards its filter', async () => {

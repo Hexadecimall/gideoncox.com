@@ -151,3 +151,25 @@ test('Rust accepts parent segments inside a workspace for primary locations and 
   assert.equal(result.items.length, 1);
   assert.equal(result.items[0].fixes[0].files[0].path, file);
 });
+
+test('Cargo dependency metadata resolves matching notes under the WASI current directory', async () => {
+  const root = '/home/web/nested';
+  const line = 'pub fn hello(_: usize) {}';
+  const paths = ['app.rs', 'api/lib.rs', 'sysroot/lib.rs', 'cargo-home/lib.rs'];
+  const files = paths.map(name => [root + '/' + name, encoder.encode(line + '\r\n')]);
+  const span = { file_name: 'app.rs', is_primary: true, line_start: 1, line_end: 1,
+    column_start: 8, column_end: 13, text: [{ text: line }] };
+  const note = { ...span, file_name: '/api/lib.rs', suggested_replacement: 'other',
+    suggestion_applicability: 'MachineApplicable' };
+  const children = [note, { ...note, text: [{ text: 'different source' }] },
+    { ...note, file_name: '/sysroot/lib.rs' }, { ...note, file_name: '/cargo-home/lib.rs' },
+    { ...note, file_name: '/../nested/api/lib.rs' }].map(s => ({ message: 'declared here', spans: [s] }));
+  const results = await cargoDiagnostics('/home/web', files, [{ directory: '/workspace/nested',
+    message: { level: 'error', message: 'type error', spans: [span, note], children } }]);
+  const [primary, hint] = results;
+  assert.equal(primary.path, root + '/app.rs');
+  assert.equal(primary.items[0].links.length, 1);
+  assert.equal(primary.items[0].fixes, undefined);
+  assert.equal(hint.path, root + '/api/lib.rs');
+  assert.deepEqual(hint.items.map(item => item.severity), [4]);
+});
