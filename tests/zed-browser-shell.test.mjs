@@ -69,10 +69,11 @@ test('Browser Ark runs the WASM shell with line editing, quoted text, pipes, and
     WebAssembly.compile(await readFile(new URL(`../assets/wasm/${name}.wasm`, import.meta.url)))));
   const runtime = new Shell(...modules);
   for (const command of ['"./a b.wasm"', "'./a b.wasm'", './a\\ b.wasm']) {
-    const result = runtime.run(command + ' "two words" ""', undefined, true);
-    assert.deepEqual(result.wasi, {
+    const run = runtime.evaluate(command + ' "two words" ""', undefined, true);
+    assert.deepEqual(run.next().value.wasi, {
       script: '/home/web/a b.wasm', scriptArgument: './a b.wasm', programArgs: ['two words', ''],
     });
+    assert.equal(run.next(7).value.code, 7);
   }
   const worker = new EventTarget();
   worker.terminate = () => {};
@@ -271,5 +272,33 @@ test('Browser Ark runs CPython scripts, modules, commands and the interactive pr
   assert.match(delegated.output, /task value/);
   assert.equal(delegated.code, 7);
   assert.equal((await runProjectTask('echo "unfinished')).code, 2);
+  assert.deepEqual(await runProjectTask('printf a; printf b'), { output: 'ab\r\n', code: 0 });
+  const chain = await runProjectTask([
+    'runner() { TEMP=two python3 -c \'import os, sys; print(os.environ["TEMP"]); sys.exit(6)\'; }',
+    'echo begin',
+    'runner && echo skipped || echo "child status $?"',
+    'for arg in a b; do python3 -c \'import sys; print(sys.argv[1])\' "$arg"; done',
+    'echo "$TEMP:end"',
+  ].join('; '));
+  assert.equal(chain.code, 0, chain.output);
+  assert.doesNotMatch(chain.output, /skipped/);
+  assert.match(chain.output, /begin[\s\S]*two\r\n[\s\S]*child status 6[\s\S]*\r\na\r\n[\s\S]*\r\nb\r\n[\s\S]*:end/);
+  const failure = await runProjectTask("true && python3 -c 'raise SystemExit(19)' && echo skipped");
+  assert.equal(failure.code, 19, failure.output);
+  assert.doesNotMatch(failure.output, /skipped/);
+  const interrupted = await shell.open({ cwd, command: 'browser-ark-task',
+    args: ['-i', '-c', "python3 -c 'print(12345, flush=True); input()'; echo should-not-run"], columns: 80 });
+  let transcript = '';
+  while (!transcript.includes('12345')) transcript += decode.decode((await shell.read(interrupted)).data);
+  shell.write(interrupted, Uint8Array.of(3));
+  for (;;) {
+    const part = await shell.read(interrupted);
+    transcript += decode.decode(part.data);
+    if (part.ended) {
+      assert.equal(part.exitCode, 130, transcript);
+      break;
+    }
+  }
+  assert.doesNotMatch(transcript, /should-not-run/);
   assert.equal(browser.sessions.size, 0);
 });

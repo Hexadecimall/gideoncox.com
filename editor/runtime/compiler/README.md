@@ -13,7 +13,8 @@ Define repeatable commands in `.zed/tasks.json` and open **task: spawn** from
 the command palette. **task: rerun** repeats the last task. Browser workspaces
 use Ark for the default shell. The task runs in its configured working directory
 with its task environment, and Zed displays the command's exit status. A task
-can invoke a browser tool such as `python3` or `cargo` as a standalone command.
+can chain `python3`, `cargo`, and WASI programs with `&&`, `||`, or `;`.
+Ark also uses their exit status in conditionals, loops, and shell functions.
 This task runs Python’s unit tests.
 
 ```json

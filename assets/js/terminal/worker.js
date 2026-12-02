@@ -1,4 +1,4 @@
-import { Interrupted, Shell } from './shell.js?v=cargo-info-1';
+import { Interrupted, Shell } from './shell.js?v=ark-lists-1';
 import { projectChannel } from './project-ipc.js?v=1';
 import { pack, unpack } from './wasm.js?v=project-fs-1';
 
@@ -72,6 +72,46 @@ async function initialize(mount) {
   }
 }
 
+// The worker owns the Ark stack while the terminal relays a child process's
+// stdin and output. Reply outside the command queue so a waiting run can resume.
+let finishStep;
+function terminalStep(step) {
+  return new Promise(resolve => {
+    finishStep = resolve;
+    self.postMessage({ type: 'project-step', step });
+  });
+}
+
+async function runProject(source, interrupt) {
+  const evaluation = shell.evaluate(source, interrupt, true);
+  let code;
+  try {
+    for (;;) {
+      const { done, value } = evaluation.next(code);
+      if (done) return value;
+      const start = Date.now();
+      if (value.cargo && ['new', 'init'].includes(value.cargo.action)) {
+        const { createCargoPackage } = await import('../../../editor/runtime/compiler/cargo-package.js?v=cargo-config-1');
+        const interrupted = () => Boolean(interrupt && Atomics.load(interrupt, 0));
+        let result;
+        try {
+          result = await createCargoPackage(value.cargo, projectRoot,
+            path => shell.files.request('resolve', path)[0], projectFs, interrupted);
+        } catch (error) {
+          result = { code: interrupted() ? 130 : 1, text: error.message + '\n' };
+        }
+        code = result.code;
+        await terminalStep({ output: { out: result.text + 'Cargo exit code: ' + code + '\n', actions: [] } });
+      } else {
+        code = await terminalStep(value);
+      }
+      shell.deadline += Date.now() - start;
+    }
+  } finally {
+    evaluation.return();
+  }
+}
+
 async function handle(message) {
   if (message.type === 'init' && !shell) {
     await initialize(message.mount);
@@ -93,23 +133,9 @@ async function handle(message) {
     else if (message.type === 'run') {
       try {
         const interrupt = message.interrupt && new Int32Array(message.interrupt);
-        value = shell.run(message.source, interrupt, localProject && message.browserTasks);
-        const child = value.python ?? value.wasi ?? value.cargo;
-        if (child) child.environment = { ...shell.env };
-        if (value.cargo && ['new', 'init'].includes(value.cargo.action)) {
-          const { createCargoPackage } = await import('../../../editor/runtime/compiler/cargo-package.js?v=cargo-config-1');
-          const interrupted = () => Boolean(interrupt && Atomics.load(interrupt, 0));
-          let result;
-          try {
-            result = await createCargoPackage(value.cargo, projectRoot,
-              path => shell.files.request('resolve', path)[0], projectFs, interrupted);
-          } catch (error) {
-            result = { code: interrupted() ? 130 : 1, text: error.message + '\n' };
-          }
-          shell.status = result.code;
-          value = { code: result.code, actions: [], cwd: value.cwd, err: '',
-            out: result.text + 'Cargo exit code: ' + result.code + '\n' };
-        }
+        value = localProject && message.browserTasks
+          ? await runProject(message.source, interrupt)
+          : shell.run(message.source, interrupt);
       }
       catch (error) {
         if (error.incomplete) return { value: { incomplete: true }, changed: false };
@@ -119,8 +145,6 @@ async function handle(message) {
         value = { out: '', err: interrupted ? '' : `${error.message}\n`, code, actions: [], cwd: shell.files.request('cwd')[0] };
       }
       changed = true;
-    } else if (message.type === 'status' && localProject) {
-      shell.status = message.code;
     } else if (message.type === 'files') {
       const { action, args = {} } = message;
       const parameters = action === 'rename' ? [args.from, args.to] : action === 'write' ? [args.path, args.text] : [args.path];
@@ -152,6 +176,11 @@ async function handle(message) {
 // Serializing requests also serializes IndexedDB transactions and editor saves.
 let queue = Promise.resolve();
 self.onmessage = ({ data }) => {
+  if (data.type === 'project-step-finished') {
+    finishStep?.(data.code);
+    finishStep = undefined;
+    return;
+  }
   queue = queue.then(async () => {
     try { const result = await handle(data); self.postMessage({ id: data.id, ...result }); }
     catch (error) { self.postMessage({ id: data.id, error: error.message || String(error) }); }

@@ -51,66 +51,69 @@ export class Shell {
       return path.split('/').every((part, index) => !part.startsWith('.') || parts[index]?.startsWith('.'));
     }).map(path => pattern.startsWith('/') ? path : path.startsWith(cwd + '/') ? path.slice(cwd.length + 1) : path);
   }
-  isolated(callback) {
+  *isolated(node, input, terminal) {
     const saved = { env: this.env, args: this.args, functions: this.functions, aliases: this.aliases, flow: this.flow, status: this.status };
     const cwd = this.files.request('cwd')[0];
     this.env = { ...this.env };
     this.functions = new Map(this.functions);
     this.aliases = new Map(this.aliases);
     this.flow = null;
-    try { return callback(); }
+    try { return yield* this.execute(node, input, terminal); }
     finally {
       Object.assign(this, saved);
       try { this.files.request('chdir', cwd); } catch { /* A child may remove its former directory. */ }
     }
   }
-  capture(source) { return this.isolated(() => this.execute(this.ark.parse(source)).out.replace(/\n+$/, '')); }
-  run(source, interrupt, browserTasks = false) {
+  capture(source) {
+    const result = this.isolated(this.ark.parse(source), '', false).next().value;
+    return result.out.replace(/\n+$/, '');
+  }
+
+  // Standalone Ark finishes synchronously. Project terminals resume the same
+  // evaluator with the exit status of each browser-hosted child process.
+  run(source, interrupt) { return this.evaluate(source, interrupt, false).next().value; }
+
+  *evaluate(source, interrupt, terminal) {
     this.steps = 0;
     this.deadline = Date.now() + 4000;
     this.flow = null;
     this.interrupt = interrupt;
     try {
-      const tree = this.ark.parse(source);
-      const node = tree?.children.length === 1 ? tree.children[0] : tree;
-      const command = node?.words[0];
-      // Ark keeps quote boundaries in parsed words until argument expansion.
-      const wasiPath = command?.includes('/') && /\.wasm[\x01\x02]*$/.test(command);
-      if (browserTasks && node?.kind === 0 && !node.redirects.length && !node.background && !node.negate
-        && (wasiPath || ['python', 'python3', 'cargo'].includes(command)) && !this.aliases.has(command) && !this.functions.has(command)) {
-        if (interrupt && Atomics.load(interrupt, 0)) throw new Interrupted();
-        const [executable, ...args] = this.expand(node.words);
-        if (wasiPath) {
-          const [script] = this.files.request('resolve', executable);
-          return { ...empty(), cwd: this.env.PWD, wasi: { script, scriptArgument: executable, programArgs: args } };
-        }
-        if (command === 'cargo') {
-          const [action] = args;
-          if (['new', 'init', 'build', 'check', 'test', 'bench', 'tree', 'info', 'metadata', 'locate-project', 'pkgid', 'fetch', 'update', 'generate-lockfile', 'run', 'clippy'].includes(action)
-            || ((action === 'add' || action === 'remove') && args.length > 1)) {
-            return { ...empty(), cwd: this.env.PWD, cargo: { action, programArgs: args.slice(1) } };
-          }
-          this.status = args.length && args[0] !== '--help' ? 2 : 0;
-          return { ...empty(this.status), out: 'Usage: cargo new [options] path | cargo init [options] [path] | cargo check [options] | cargo build [options] | cargo run [options] [-- args] | cargo test [options] | cargo bench [options] | cargo clippy [options] [-- lint flags] | cargo tree [options] | cargo info [options] spec | cargo metadata [options] | cargo locate-project [options] | cargo pkgid [options] [spec] | cargo fetch [options] | cargo generate-lockfile [options] | cargo update [options] | cargo add [options] crate[@version] | cargo add --path directory | cargo remove [options] crate\n', cwd: this.env.PWD };
-        }
-        const python = { pythonArgv: [executable, ...args] };
-        // Prioritize a named script in the project snapshot. CPython itself
-        // parses interpreter options, module names and all script arguments.
-        const operand = args[0] === '--' ? args[1] : args[0];
-        if (operand && (args[0] === '--' || !operand.startsWith('-'))) {
-          [python.script] = this.files.request('resolve', operand);
-          python.scriptArgument = operand;
-        }
-        return { ...empty(), cwd: this.env.PWD, python };
-      }
-      const result = this.execute(tree);
+      const result = yield* this.execute(this.ark.parse(source), '', terminal);
       return { ...result, cwd: this.files.request('cwd')[0], exited: this.flow?.kind === 'exit' };
     } finally {
       this.flow = null;
       this.interrupt = undefined;
     }
   }
-  execute(node, input = '') {
+
+  browserProgram(command, args) {
+    const wasiPath = command.includes('/') && command.endsWith('.wasm');
+    if (wasiPath) {
+      const [script] = this.files.request('resolve', command);
+      return { wasi: { script, scriptArgument: command, programArgs: args } };
+    }
+    if (command === 'cargo') {
+      const [action] = args;
+      if (['new', 'init', 'build', 'check', 'test', 'bench', 'tree', 'info', 'metadata', 'locate-project', 'pkgid', 'fetch', 'update', 'generate-lockfile', 'run', 'clippy'].includes(action)
+        || ((action === 'add' || action === 'remove') && args.length > 1)) {
+        return { cargo: { action, programArgs: args.slice(1) } };
+      }
+      const code = args.length && args[0] !== '--help' ? 2 : 0;
+      return { ...empty(code), out: 'Usage: cargo new [options] path | cargo init [options] [path] | cargo check [options] | cargo build [options] | cargo run [options] [-- args] | cargo test [options] | cargo bench [options] | cargo clippy [options] [-- lint flags] | cargo tree [options] | cargo info [options] spec | cargo metadata [options] | cargo locate-project [options] | cargo pkgid [options] [spec] | cargo fetch [options] | cargo generate-lockfile [options] | cargo update [options] | cargo add [options] crate[@version] | cargo add --path directory | cargo remove [options] crate\n' };
+    }
+    if (command !== 'python' && command !== 'python3') return;
+    const python = { pythonArgv: [command, ...args] };
+    // Prioritize a named script in the project snapshot. CPython itself
+    // parses interpreter options, module names and all script arguments.
+    const operand = args[0] === '--' ? args[1] : args[0];
+    if (operand && (args[0] === '--' || !operand.startsWith('-'))) {
+      [python.script] = this.files.request('resolve', operand);
+      python.scriptArgument = operand;
+    }
+    return { python };
+  }
+  *execute(node, input, terminal) {
     if (this.interrupt && Atomics.load(this.interrupt, 0)) throw new Interrupted();
     if (!node) return empty();
     if (++this.steps > 10000 || Date.now() > this.deadline) throw new Error('Command limit reached. Ctrl+C stops a running command.');
@@ -137,7 +140,7 @@ export class Shell {
           descriptors[fd] = sink;
         }
       }
-      const result = this.dispatch(node, input);
+      const result = yield* this.dispatch(node, input, terminal && !node.redirects.length);
       descriptors[1].text += result.out;
       descriptors[2].text += result.err;
       for (const sink of targets) if (sink.text) this.files.request('append', sink.path, sink.text);
@@ -146,18 +149,22 @@ export class Shell {
       if (node.negate) result.code = result.code === 0 ? 1 : 0;
       this.status = result.code;
       this.env.PWD = this.files.request('cwd')[0];
+      if (terminal && (result.out || result.err || result.actions.length)) {
+        yield { output: result };
+        return empty(result.code);
+      }
       return result;
     } finally { this.depth--; }
   }
-  dispatch(node, input) {
+  *dispatch(node, input, terminal) {
     let result = empty();
     switch (node.kind) {
-      case 0: return this.command(node.words, input);
+      case 0: return yield* this.command(node.words, input, terminal);
       case 1: {
         if (node.children.some(child => child.kind === 0 && !child.words.length && !child.redirects.length)) throw new Error('Expected a command beside the pipe');
         let stream = input;
         for (const child of node.children) {
-          const part = this.isolated(() => this.execute(child, stream));
+          const part = yield* this.isolated(child, stream, false);
           stream = part.out;
           result.err += part.err;
           result.actions.push(...part.actions);
@@ -167,10 +174,10 @@ export class Shell {
         return result;
       }
       case 2: {
-        const condition = this.execute(node.children[0], input);
+        const condition = yield* this.execute(node.children[0], input, terminal);
         append(result, condition);
         const body = condition.code === 0 ? node.children[1] : node.children[2];
-        if (!this.flow) append(result, this.execute(body, input));
+        if (!this.flow) append(result, yield* this.execute(body, input, terminal));
         return result;
       }
       case 3:
@@ -185,12 +192,12 @@ export class Shell {
               if (index >= values.length) break;
               this.env[node.forVar] = values[index++];
             } else {
-              const condition = this.execute(node.children[0], input);
+              const condition = yield* this.execute(node.children[0], input, terminal);
               const code = condition.code;
               result.out += condition.out; result.err += condition.err;
               if (code !== 0 || this.flow) break;
             }
-            append(result, this.execute(node.children[values ? 0 : 1], input));
+            append(result, yield* this.execute(node.children[values ? 0 : 1], input, terminal));
             if (this.flow?.kind === 'return' || this.flow?.kind === 'exit') break;
             if (this.flow) {
               if (--this.flow.level > 0) break;
@@ -205,7 +212,7 @@ export class Shell {
       case 5: {
         const word = this.expand([node.caseWord], true);
         for (const [pattern, body] of node.clauses) {
-          if (pattern.split('|').some(part => patternMatch(this.expand([part], true), word))) return this.execute(body, input);
+          if (pattern.split('|').some(part => patternMatch(this.expand([part], true), word))) return yield* this.execute(body, input, terminal);
         }
         return result;
       }
@@ -214,16 +221,16 @@ export class Shell {
         for (let i = 0; i < node.children.length; i++) {
           const join = node.children[i - 1]?.join;
           if (join === 1 && result.code !== 0 || join === 2 && result.code === 0) continue;
-          append(result, this.execute(node.children[i], input));
+          append(result, yield* this.execute(node.children[i], input, terminal));
           if (this.flow) break;
         }
         return result;
-      case 8: return this.isolated(() => this.execute(node.children[0], input));
-      case 9: return this.execute(node.children[0], input);
+      case 8: return yield* this.isolated(node.children[0], input, terminal);
+      case 9: return yield* this.execute(node.children[0], input, terminal);
       default: throw new Error('Unsupported Ark syntax');
     }
   }
-  command(rawWords, input) {
+  *command(rawWords, input, terminal) {
     const words = [...rawWords];
     const assignments = [];
     while (words.length && /^[A-Za-z_][A-Za-z_0-9]*=/.test(words[0])) {
@@ -241,16 +248,25 @@ export class Shell {
       const result = empty();
       if (this.aliases.has(command)) {
         const quote = value => "'" + value.replace(/'/g, "'\\''") + "'";
-        return this.execute(this.ark.parse(this.aliases.get(command) + ' ' + rest.map(quote).join(' ')), input);
+        return yield* this.execute(this.ark.parse(this.aliases.get(command) + ' ' + rest.map(quote).join(' ')), input, terminal);
       }
       if (this.functions.has(command)) {
         const oldArgs = this.args;
         this.args = rest; this.functionDepth++;
         try {
-          const reply = this.execute(this.functions.get(command), input);
+          const reply = yield* this.execute(this.functions.get(command), input, terminal);
           if (this.flow?.kind === 'return') this.flow = null;
           return reply;
         } finally { this.args = oldArgs; this.functionDepth--; }
+      }
+      if (terminal) {
+        const program = this.browserProgram(command, rest);
+        if (program?.out) return program;
+        if (program) {
+          const code = yield { ...program, cwd: this.env.PWD, environment: { ...this.env } };
+          if (this.interrupt && Atomics.load(this.interrupt, 0)) throw new Interrupted();
+          return empty(code);
+        }
       }
       switch (command) {
         case 'export':
@@ -280,7 +296,7 @@ export class Shell {
           this.flow = { kind: command }; break;
         case 'source': case '.': case 'ark':
           if (!rest.length) throw new Error('usage: source file');
-          return this.execute(this.ark.parse(this.files.request('read', rest[0])[0]), input);
+          return yield* this.execute(this.ark.parse(this.files.request('read', rest[0])[0]), input, terminal);
         default: {
           const reply = this.files.command(args, input);
           return { out: reply.out, err: reply.err, code: reply.code, actions: reply.action ? [reply.action] : [] };

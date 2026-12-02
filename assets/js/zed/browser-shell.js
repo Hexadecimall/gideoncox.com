@@ -2,7 +2,7 @@ import { LineBuffer } from '../terminal/line-buffer.js';
 import { joinBytes } from './lsp-stream.js';
 import { isBrowserProject } from './paths.js';
 
-const WORKER = '/editor/runtime/ark/worker.js?v=project-task-1';
+const WORKER = '/editor/runtime/ark/worker.js?v=ark-lists-1';
 const SESSION_PREFIX = 'browser-shell:';
 const LINE_LIMIT = 16_384;
 const encoder = new TextEncoder();
@@ -44,6 +44,12 @@ class BrowserShellProcess {
       if (data.type === 'project-fs' && this.mount) {
         this.project.reply(this.mount, data.operation, data.args, () => this.exitCode === null,
           () => this.interrupt && Atomics.load(this.interrupt, 0));
+        return;
+      }
+      if (data.type === 'project-step') {
+        this.projectStep(data.step).then(code => {
+          if (this.exitCode === null) this.worker.postMessage({ type: 'project-step-finished', code });
+        }).catch(error => this.fail(error.message));
         return;
       }
       const request = this.requests.get(data.id);
@@ -150,6 +156,7 @@ class BrowserShellProcess {
 
   async execute(source) {
     this.running = true;
+    this.partialLine = false;
     if (this.interrupt) Atomics.store(this.interrupt, 0, 0);
     try {
       const result = await this.request('run', {
@@ -171,35 +178,41 @@ class BrowserShellProcess {
       this.draft = '';
       if (result.incomplete) return;
       this.cwd = result.cwd;
-      if (result.cargo) {
-        await this.runTask(() => this.openCargo(result.cargo));
-        return;
-      }
-      if (result.python || result.wasi) {
-        const program = result.python ? 'browser-python' : 'browser-wasi';
-        await this.runTask(() => this.browser.openProjectProgram(program, {
-          root: this.mount.root, cwd: this.cwd, ...(result.python ?? result.wasi),
-        }));
-        return;
-      }
-      for (const action of result.actions) {
-        if (action === 'clear') this.append('\x1b[2J\x1b[H');
-        if (action.startsWith('edit:') && this.mount) {
-          try { await this.project.open(this.mount, action.slice(5)); }
-          catch (error) { this.append(lineEndings(`${error?.message ?? error}\n`)); }
-        }
-      }
-      this.append(lineEndings(result.out));
-      if (result.err) this.append(`\x1b[31m${lineEndings(result.err)}\x1b[0m`);
-      const last = result.err || result.out;
-      if (last && !last.endsWith('\n')) this.append('\r\n');
-      if (result.warning) this.append(lineEndings(result.warning + '\n'));
+      await this.showOutput(result);
+      if (this.partialLine) this.append('\r\n');
       if (this.oneShot || result.exited) this.finish(result.code);
     } finally {
       this.running = false;
       this.cancelled = false;
       this.render();
     }
+  }
+
+  async projectStep({ output, cwd, environment, cargo, python, wasi }) {
+    if (output) {
+      await this.showOutput(output);
+      return output.code;
+    }
+    this.cwd = cwd;
+    if (cargo) return this.runTask(() => this.openCargo({ ...cargo, environment }));
+    return this.runTask(() => this.browser.openProjectProgram(python ? 'browser-python' : 'browser-wasi', {
+      root: this.mount.root, cwd, environment, ...(python ?? wasi),
+    }));
+  }
+
+  async showOutput(result) {
+    for (const action of result.actions) {
+      if (action === 'clear') this.append('\x1b[2J\x1b[H');
+      if (action.startsWith('edit:') && this.mount) {
+        try { await this.project.open(this.mount, action.slice(5)); }
+        catch (error) { this.append(lineEndings(`${error?.message ?? error}\n`)); }
+      }
+    }
+    this.append(lineEndings(result.out));
+    if (result.err) this.append(`\x1b[31m${lineEndings(result.err)}\x1b[0m`);
+    const last = result.err || result.out;
+    if (last) this.partialLine = !last.endsWith('\n');
+    if (result.warning) this.append(lineEndings(result.warning + '\n'));
   }
 
   async openCargo({ action, programArgs, environment }) {
@@ -236,6 +249,7 @@ class BrowserShellProcess {
           const { data, ended, exitCode } = await this.browser.read(id);
           if (this.exitCode !== null) return;
           if (data.length) {
+            this.partialLine = data[data.length - 1] !== 10;
             this.output.push(data);
             this.wake?.();
           }
@@ -254,10 +268,7 @@ class BrowserShellProcess {
       if (id) await this.browser.close(id);
       this.task = undefined;
     }
-    if (this.exitCode === null) {
-      if (this.oneShot) this.finish(code);
-      else await this.request('status', { code });
-    }
+    return code;
   }
 
   async complete() {
@@ -331,7 +342,10 @@ class BrowserShellProcess {
 
   write(bytes) {
     if (this.exitCode !== null) return;
-    if (this.task) return this.browser.write(this.task, bytes);
+    if (this.task) {
+      if (bytes.length === 1 && bytes[0] === 3 && this.interrupt) Atomics.store(this.interrupt, 0, 1);
+      return this.browser.write(this.task, bytes);
+    }
     const text = this.decoder.decode(bytes, { stream: true });
     if (text === '\x03') return this.cancel();
     if (this.oneShot) return;
