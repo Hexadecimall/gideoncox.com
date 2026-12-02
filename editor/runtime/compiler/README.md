@@ -58,7 +58,9 @@ when the project has no `.clangd`, `compile_flags.txt`, or
 (`.o`) built for the selected target. Use `linux-x86_64` for the freestanding
 target. List each library before its dependencies. Use `"linkCxx": true` when
 a C entry point needs the C++ standard library through a linked dependency.
-Explicit dependencies count toward the 16 MB project snapshot budget.
+Explicit libraries count toward the 16 MB project snapshot budget. Selected source files, common header
+extensions, and files under `include/` or `includeDirectories` take priority over
+runtime data when the project reaches the snapshot limits.
 
 After a successful C or C++ build, Zed can reuse compiled objects across runs
 and reloads. Editing a header recompiles the sources that read it. Changing

@@ -97,6 +97,20 @@ test('folder snapshots skip oversized files before reading and preserve the rema
   assert.deepEqual(await folders.listFiles(root, () => true, 2), [root + '/large.hpp', root + '/lost.hpp']);
 });
 
+test('compiler inputs remain discoverable after four thousand unrelated project files', async () => {
+  const root = '/home/web/large';
+  const header = root + '/include/widget';
+  const names = Array.from({ length: 4100 }, (_, i) => root + '/asset' + i + '.bin');
+  const reads = [];
+  const zed = {
+    list_browser_paths: () => JSON.stringify([...names, header].map(path => ({ path, size: 1 }))),
+    read_browser_file(path) { reads.push(path); return Uint8Array.of(1); },
+  };
+  const files = await projectFiles(zed, root, () => true, () => true, MAX_PROJECT - 2, path => path === header);
+  assert.deepEqual(files.map(([path]) => path), [header, names[0]]);
+  assert.deepEqual(reads, [header, names[0]]);
+});
+
 test('a full snapshot stops traversing the selected folder', async t => {
   const folders = new LocalFolders();
   globalThis.zedLocalFolders = folders;

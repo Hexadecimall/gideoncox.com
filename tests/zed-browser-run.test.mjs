@@ -411,6 +411,43 @@ test('requested C libraries are included before optional files and may exceed th
   assert.equal(files[2][1], bytes);
 });
 
+test('Clang checks build config and library sizes before copying bytes', async t => {
+  const isolation = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
+  Object.defineProperty(globalThis, 'crossOriginIsolated', { configurable: true, value: true });
+  t.after(() => {
+    if (isolation) Object.defineProperty(globalThis, 'crossOriginIsolated', isolation);
+    else delete globalThis.crossOriginIsolated;
+  });
+  const root = '/home/web/project';
+  const config = root + '/.zed/browser-build.json';
+  const bytes = encode('{"libraries":{"wasi":["lib/big.a"]}}');
+  for (const largeConfig of [true, false]) {
+    const reads = [];
+    const zed = {
+      terminal_project_fs(cwd, op, args) {
+        assert.equal(op, 'metadata');
+        const [path] = JSON.parse(args);
+        const size = path === config && !largeConfig ? bytes.length : 32 * 1024 * 1024;
+        return JSON.stringify(['f', String(size)]);
+      },
+      read_browser_file(path) { reads.push(path); return bytes; },
+    };
+    const worker = new EventTarget();
+    worker.postMessage = worker.terminate = () => {};
+    const bridge = new BrowserRunBridge(zed, () => worker);
+    const id = await bridge.open({ cwd: root, command: 'browser-cc', args: [root + '/main.c', 'wasi'],
+      env: { ZED_BROWSER_SOURCE: 'int main(void) {}' } });
+    let text = '';
+    for (;;) {
+      const result = await bridge.read(id);
+      text += decode(result.data);
+      if (result.ended) { assert.equal(result.exitCode, 1); break; }
+    }
+    assert.match(text, largeConfig ? /browser-build.json exceeds the 2 MB/ : /Library lib\/big.a exceeds the 16 MB/);
+    assert.deepEqual(reads, largeConfig ? [] : [config]);
+  }
+});
+
 test('workspace dependency edits preserve concurrent changes and roll back a failed save', async () => {
   const root = '/home/web/workspace';
   const original = encode('[package]');

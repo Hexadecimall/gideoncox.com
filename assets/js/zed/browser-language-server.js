@@ -54,9 +54,13 @@ async function readSnapshotBytes(file) {
   if (bytes.byteLength <= MAX_FILE) return bytes;
 }
 
-export async function readLanguageFile(zed, root, path) {
+export function describeProjectFile(zed, root, path) {
   const folders = globalThis.zedLocalFolders;
-  return readSnapshotBytes(await projectFileInfo(zed, folders?.rootFor(path) ? folders : undefined, root, { path }));
+  return projectFileInfo(zed, folders?.rootFor(path) ? folders : undefined, root, { path });
+}
+
+export async function readLanguageFile(zed, root, path) {
+  return readSnapshotBytes(await describeProjectFile(zed, root, path));
 }
 
 async function* browserProjectEntries(zed, root, include, running) {
@@ -83,8 +87,7 @@ async function* browserProjectEntries(zed, root, include, running) {
   yield* walk(root);
 }
 
-export async function projectFiles(zed, root, include, running = () => true, reservedBytes = 0) {
-  const accepts = path => projectPath(path, root) && include(path);
+export async function projectFiles(zed, root, include, running = () => true, reservedBytes = 0, prefer) {
   const folders = globalThis.zedLocalFolders;
   const local = folders?.rootFor(root);
   if (!local && zed.workspace_ready) {
@@ -96,9 +99,21 @@ export async function projectFiles(zed, root, include, running = () => true, res
     }
   }
   if (!running() || reservedBytes >= MAX_PROJECT) return [];
-  const entries = local
-    ? folders.fileHandles(root, accepts, MAX_PROJECT_FILES, running)
-    : browserProjectEntries(zed, root, accepts, running);
+  const accepts = path => projectPath(path, root) && include(path);
+  const discover = (filter, limit) => local ? folders.fileHandles(root, filter, limit, running)
+    : browserProjectEntries(zed, root, filter, running);
+  // Keep handles for runtime data while discovering compiler inputs. Read bytes
+  // in priority order and retain the same output file and byte limits.
+  async function* compilerEntries() {
+    const deferred = [];
+    const filter = path => accepts(path) && (deferred.length < MAX_PROJECT_FILES || prefer(path));
+    for await (const entry of discover(filter, 2 * MAX_PROJECT_FILES)) {
+      if (prefer(entry.path)) yield entry;
+      else deferred.push(entry);
+    }
+    yield* deferred;
+  }
+  const entries = prefer ? compilerEntries() : discover(accepts, MAX_PROJECT_FILES);
   const files = [];
   let remaining = MAX_PROJECT - reservedBytes;
   const read = async file => {

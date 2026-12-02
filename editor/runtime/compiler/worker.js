@@ -7,8 +7,8 @@ import { compilerManifest } from './manifest.js';
 import { ObjectOutput } from './object-output.js';
 import { loadArchive, loadModule } from './assets.js';
 import {
-  BUILD_CONFIG, CLANG_TARGETS, parseBuildConfig, isProjectRelativePath, clangLibraryPaths, clangCompileOptions,
-} from './build-settings.js?v=2';
+  BUILD_CONFIG, CLANG_TARGETS, parseBuildConfig, isProjectRelativePath, clangLibraryPaths, clangCompileOptions, isDefaultClangSource, isClangSource,
+} from './build-settings.js?v=clang-build-inputs-1';
 
 const CC_OUTPUT = '/.zed-compiler';
 const clangAssets = new Map();
@@ -36,8 +36,6 @@ function loadClangToolchain(target) {
   ]);
 }
 
-const SOURCE = /\.(?:c|C|cc|cpp|cxx|c\+\+|CPP)$/;
-const SKIP_SOURCES = new Set(['.zed', '.zed-build', 'build', 'dist', 'vendor', 'tests', 'test']);
 const LINUX_HEADERS = [
   '/linux/include', '/linux/libc/include/x86_64-linux-musl', '/linux/libc/include/generic-musl',
   '/linux/libc/include/x86-linux-any', '/linux/libc/include/any-linux-any',
@@ -138,13 +136,12 @@ function clangSettings({ cwd, script, files, target }, settings) {
     return `${cwd}/${path}`;
   };
   const sources = settings.sources?.map(absolute) ?? [
-    script, ...files.map(([path]) => path).filter(path => path !== script && SOURCE.test(path)
-      && !relative(cwd, path).split('/').some(part => SKIP_SOURCES.has(part))),
+    script, ...files.map(([path]) => path).filter(path => path !== script && isDefaultClangSource(relative(cwd, path))),
   ];
   const includes = settings.includeDirectories?.map(absolute) ?? [];
   const libraries = clangLibraryPaths(settings, target).map(absolute);
   const filePaths = new Set(files.map(([name]) => name));
-  if (!sources.length || sources.some(path => !SOURCE.test(path) || !filePaths.has(path))) {
+  if (!sources.length || sources.some(path => !isClangSource(path) || !filePaths.has(path))) {
     throw new Error('The sources in .zed/browser-build.json must name existing C or C++ files.');
   }
   const missing = libraries.find(path => !filePaths.has(path));

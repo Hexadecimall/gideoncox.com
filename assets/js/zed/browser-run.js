@@ -1,13 +1,13 @@
 import { saveCargoLockfile, saveCargoDependencyEdit } from './cargo-lockfile.js?v=member-selection-1';
 import { createStdin } from '../../../editor/runtime/python/stdin.js';
-import { BUILD_CONFIG, CLANG_TARGETS, parseBuildConfig, clangLibraryPaths, isProjectRelativePath } from '../../../editor/runtime/compiler/build-settings.js?v=1';
-import { MAX_PROJECT, isLanguageProject, projectFiles, readProjectFile } from './browser-language-server.js?v=lsp-start-retry-1';
+import { BUILD_CONFIG, CLANG_TARGETS, parseBuildConfig, clangLibraryPaths, isDefaultClangSource, isProjectRelativePath } from '../../../editor/runtime/compiler/build-settings.js?v=clang-build-inputs-1';
+import { MAX_PROJECT, describeProjectFile, isLanguageProject, projectFiles, readProjectFile } from './browser-language-server.js?v=clang-build-inputs-1';
 import { joinBytes } from './lsp-stream.js';
 
 const PROGRAMS = new Map([
   ['browser-python', { label: 'Python', worker: '/editor/runtime/python/worker.js?v=project-task-1', targets: ['python'] }],
   ['browser-wasi', { label: 'WebAssembly', worker: '/editor/runtime/compiler/worker.js?v=project-task-1', targets: ['wasi-command'] }],
-  ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=clang-source-links-1',
+  ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=clang-build-inputs-1',
     targets: CLANG_TARGETS }],
   ['browser-zig', { label: 'Zig', worker: '/editor/runtime/compiler/worker.js?v=6', targets: ['wasi'] }],
   ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=dependency-preview-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test', 'cargo-bench'] }],
@@ -23,6 +23,16 @@ function projectPath(path, root) {
     && !path.slice(root.length + 1).split('/').some(part => !part || part === '.' || part === '..');
 }
 
+async function readBuildInput(zed, root, path, limit, sizeError) {
+  const file = await describeProjectFile(zed, root, path).catch(() => undefined);
+  if (!file) return;
+  if (file.size > limit) throw new Error(sizeError);
+  let bytes;
+  try { bytes = await file.read(); } catch { return; }
+  if (bytes?.byteLength > limit) throw new Error(sizeError);
+  return bytes;
+}
+
 async function readProject(zed, { cwd: root, script, source, command, target }, running) {
   const inputs = new Map();
   if (source) inputs.set(script, source);
@@ -30,26 +40,36 @@ async function readProject(zed, { cwd: root, script, source, command, target }, 
   let config;
   if (target === 'wasi' || command === 'browser-cc') {
     const configPath = `${root}/${BUILD_CONFIG}`;
-    config = await readProjectFile(zed, configPath).catch(() => undefined);
+    config = await readBuildInput(zed, root, configPath, MAX_FILE, `${BUILD_CONFIG} exceeds the 2 MB limit.`);
     if (config) {
-      if (config.byteLength > MAX_FILE) throw new Error(`${BUILD_CONFIG} exceeds the 2 MB limit.`);
       inputs.set(configPath, config);
       reserved += config.byteLength;
     }
   }
+  let prefer;
   if (command === 'browser-cc') {
-    const libraries = new Set(clangLibraryPaths(parseBuildConfig(config), target));
+    const settings = parseBuildConfig(config);
+    const includeDirs = [root + '/include/', ...(Array.isArray(settings.includeDirectories)
+      ? settings.includeDirectories.filter(isProjectRelativePath).map(dir => root + '/' + dir + '/') : [])];
+    const configured = Array.isArray(settings.sources) ? new Set(settings.sources) : undefined;
+    prefer = path => {
+      const relative = path.slice(root.length + 1);
+      return (configured ? configured.has(relative) : isDefaultClangSource(relative))
+        || /\.(?:h|hh|hpp|hxx|h\+\+|inc|inl|ipp|tpp|def)$/i.test(relative)
+        || includeDirs.some(dir => path.startsWith(dir));
+    };
+    const libraries = new Set(clangLibraryPaths(settings, target));
     for (const path of libraries) {
       if (!running()) return [];
       const absolute = `${root}/${path}`;
-      const bytes = await readProjectFile(zed, absolute).catch(() => undefined);
+      const bytes = await readBuildInput(zed, root, absolute, MAX_PROJECT - reserved,
+        `Library ${path} exceeds the 16 MB project snapshot budget.`);
       if (!bytes) throw new Error(`Could not read library ${path} in the project.`);
       reserved += bytes.byteLength;
-      if (reserved > MAX_PROJECT) throw new Error(`Library ${path} exceeds the 16 MB project snapshot budget.`);
       inputs.set(absolute, bytes);
     }
   }
-  const files = await projectFiles(zed, root, path => !inputs.has(path), running, reserved);
+  const files = await projectFiles(zed, root, path => !inputs.has(path), running, reserved, prefer);
   return [...inputs, ...files];
 }
 

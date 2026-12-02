@@ -2,6 +2,17 @@ export const BUILD_CONFIG = '.zed/browser-build.json';
 export const CLANG_TARGETS = ['wasi', 'linux-x86_64', 'linux-x86_64-static'];
 const decoder = new TextDecoder();
 
+const SOURCE = /\.(?:c|C|cc|cpp|cxx|c\+\+|CPP)$/;
+const SKIP_SOURCES = new Set(['.zed', '.zed-build', 'build', 'dist', 'vendor', 'tests', 'test']);
+
+export function isClangSource(path) {
+  return SOURCE.test(path);
+}
+
+export function isDefaultClangSource(relativePath) {
+  return isClangSource(relativePath) && !relativePath.split('/').some(part => SKIP_SOURCES.has(part));
+}
+
 export function parseBuildConfig(bytes) {
   const text = bytes ? decoder.decode(bytes).trim() : '';
   let settings;
