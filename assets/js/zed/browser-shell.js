@@ -2,7 +2,7 @@ import { LineBuffer } from '../terminal/line-buffer.js';
 import { joinBytes } from './lsp-stream.js';
 import { isBrowserProject } from './paths.js';
 
-const WORKER = '/editor/runtime/ark/worker.js?v=cargo-query-1';
+const WORKER = '/editor/runtime/ark/worker.js?v=execute-wasi-1';
 const SESSION_PREFIX = 'browser-shell:';
 const LINE_LIMIT = 16_384;
 const encoder = new TextEncoder();
@@ -156,10 +156,15 @@ class BrowserShellProcess {
       this.draft = '';
       if (result.incomplete) return;
       this.cwd = result.cwd;
-      if (result.python || result.cargo) {
-        await this.runTask(() => result.cargo
-          ? this.openCargo(result.cargo)
-          : this.browser.openPythonScript({ root: this.mount.root, cwd: this.cwd, ...result.python }));
+      if (result.cargo) {
+        await this.runTask(() => this.openCargo(result.cargo));
+        return;
+      }
+      if (result.python || result.wasi) {
+        const program = result.python ? 'browser-python' : 'browser-wasi';
+        await this.runTask(() => this.browser.openProjectProgram(program, {
+          root: this.mount.root, cwd: this.cwd, ...(result.python ?? result.wasi),
+        }));
         return;
       }
       for (const action of result.actions) {

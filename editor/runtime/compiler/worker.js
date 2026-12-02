@@ -75,6 +75,9 @@ async function runProgram(data, executable, args, project, output, stdin, testMo
     const { runRustTests } = await import('./rust-test.js?v=cargo-test-1');
     return { code: runRustTests(module, [executable, ...args], testMounts, output, env), ranProgram: true };
   }
+  if (!WebAssembly.Module.exports(module).some(entry => entry.kind === 'function' && entry.name === '_start')) {
+    throw new Error('Expected a WASI command with a _start function.');
+  }
   let code;
   try {
     code = await runTool(module, [executable, ...args], testMounts?.() ?? [project], output, stdin, undefined, env);
@@ -94,6 +97,20 @@ function projectDirectory(cwd, files) {
   const project = new PreopenDirectory('.', new Map());
   for (const [path, bytes] of files) writeFile(project.dir, '/' + relative(cwd, path), bytes);
   return project;
+}
+
+async function executeWasi(job, output) {
+  const project = projectDirectory(job.root, job.files);
+  mountArchive(project.dir, [[relative(job.root, job.script), job.binary]]);
+  const parts = job.cwd === job.root ? [] : relative(job.root, job.cwd).split('/');
+  let directory = project.dir;
+  for (const part of parts) {
+    directory = directory.contents.get(part) ?? directory.create_entry_for_path(part, true).entry;
+    if (!(directory instanceof Directory)) throw new Error('Invalid WASI working directory.');
+  }
+  const mounts = () => [new PreopenDirectory('.', directory.contents), new PreopenDirectory(job.root, project.dir.contents)];
+  return runProgram(job.binary, job.scriptArgument, job.programArgs ?? [], project, output, job.stdin, mounts,
+    ['PWD=' + job.cwd]);
 }
 
 function readSettings({ cwd, files, programArgs }) {
@@ -389,6 +406,12 @@ self.addEventListener('message', async ({ data: job }) => {
   }
   const output = new TerminalOutput();
   try {
+    if (job.command === 'browser-wasi') {
+      const result = await executeWasi(job, output);
+      output.flush();
+      postMessage(result);
+      return;
+    }
     const settings = job.target === 'clippy' || job.target?.startsWith('cargo-') ? {} : readSettings(job);
     const build = BROWSER_COMPILERS.get(job.command);
     if (!build) throw new Error('Unsupported browser compiler.');

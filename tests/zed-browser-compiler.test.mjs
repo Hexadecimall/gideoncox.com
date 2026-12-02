@@ -114,7 +114,8 @@ test('a linked WASI program tracks every translation unit and skips volatile bui
   }
 });
 
-async function run({ command = 'browser-cc', target = 'wasi', script, files, programArgs, cargoDirectory, registry, prepare = false }) {
+async function run({ command = 'browser-cc', target = 'wasi', script, files, programArgs, cargoDirectory, registry, prepare = false,
+  binary, scriptArgument, workingDirectory = cwd }) {
   const handler = new EventTarget();
   handler.close = () => {};
   globalThis.self = handler;
@@ -164,7 +165,7 @@ async function run({ command = 'browser-cc', target = 'wasi', script, files, pro
   await import(`${worker.href}?run=${++job}`);
   if (prepare) handler.dispatchEvent(new MessageEvent('message', { data: { type: 'prepare-clang', target } }));
   handler.dispatchEvent(new MessageEvent('message', { data: {
-    cwd, command, target, script: `${cwd}/${script}`, programArgs, cargoDirectory,
+    root: cwd, cwd: workingDirectory, command, target, script: `${cwd}/${script}`, programArgs, cargoDirectory, binary, scriptArgument,
     files: Object.entries(files).map(([name, contents]) => [
       `${cwd}/${name}`, typeof contents === 'string' ? encoder.encode(contents) : contents,
     ]),
@@ -465,6 +466,25 @@ test('Cargo Build compiles a library workspace from its manifest without running
     files: { ...files, 'Cargo.lock': build.lockfile.bytes } });
   assert.equal(again.code, 0, again.output);
   assert.equal(again.lockfile, undefined);
+});
+
+test('Ark executes a saved WASI command from its working directory without downloading a compiler', async () => {
+  const build = await run({ command: 'browser-rust', target: 'cargo-build', script: 'Cargo.toml', files: {
+    'Cargo.toml': '[package]\nname="reader"\nversion="0.1.0"\nedition="2021"\n',
+    'src/main.rs': 'fn main() { println!("{:?} {}", std::env::args().collect::<Vec<_>>(), '
+      + 'std::fs::read_to_string("note.txt").unwrap()); std::process::exit(27); }',
+  } });
+  assert.equal(build.code, 0, build.output);
+  const [name, binary] = build.cargoArtifacts.files.find(([path]) => path.endsWith('/reader.wasm'));
+  const script = 'target/' + name;
+  const options = { command: 'browser-wasi', script, scriptArgument: '../' + script, workingDirectory: cwd + '/src',
+    programArgs: ['two words', ''], files: { 'src/note.txt': 'current directory' } };
+  const result = await run({ ...options, binary });
+  assert.equal(result.code, 27, result.output);
+  assert.ok(result.ranProgram);
+  assert.ok(result.output.includes(JSON.stringify([options.scriptArgument, 'two words', '']).replaceAll(',', ', ') + ' current directory'));
+  assert.equal(result.fetched.size, 0);
+  await assert.rejects(run({ ...options, binary: Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0) }), /WASI command with a _start/);
 });
 
 test('packaged Cargo queries reproduce the installed WASI compiler output', () => {

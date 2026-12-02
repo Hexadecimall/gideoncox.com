@@ -68,6 +68,12 @@ test('Browser Ark runs the WASM shell with line editing, quoted text, pipes, and
   const modules = await Promise.all(['ark-core', 'terminal'].map(async name =>
     WebAssembly.compile(await readFile(new URL(`../assets/wasm/${name}.wasm`, import.meta.url)))));
   const runtime = new Shell(...modules);
+  for (const command of ['"./a b.wasm"', "'./a b.wasm'", './a\\ b.wasm']) {
+    const result = runtime.run(command + ' "two words" ""', undefined, true);
+    assert.deepEqual(result.wasi, {
+      script: '/home/web/a b.wasm', scriptArgument: './a b.wasm', programArgs: ['two words', ''],
+    });
+  }
   const worker = new EventTarget();
   worker.terminate = () => {};
   const commands = [];

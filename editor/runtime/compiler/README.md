@@ -173,7 +173,11 @@ and libraries under `target/wasm32-wasip1/` in the workspace root.
 The terminal prints the saved paths. For example, a debug binary named `app`
 lands in `target/wasm32-wasip1/debug/app.wasm`. With `cargo build --release`,
 the binary lands in the sibling `release/` directory. Builds in a mounted
-folder write those files back to disk.
+folder write those files back to disk. From the workspace root, run
+`./target/wasm32-wasip1/debug/app.wasm "two words"` in Browser Ark to execute
+the saved binary. It reads standard input and project files from the terminal's
+working directory. Use `echo $?` to inspect the exit code. File changes made
+inside the running WASI program last for that invocation.
 Run `cargo build`, `cargo clippy`, or
 `cargo run -- "two words"` from a package directory or one of its subdirectories.
 Cargo run selects packages, binaries, examples, profiles, and features using Cargo's

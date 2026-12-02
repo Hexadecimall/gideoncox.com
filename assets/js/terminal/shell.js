@@ -74,10 +74,16 @@ export class Shell {
       const tree = this.ark.parse(source);
       const node = tree?.children.length === 1 ? tree.children[0] : tree;
       const command = node?.words[0];
+      // Ark keeps quote boundaries in parsed words until argument expansion.
+      const wasiPath = command?.includes('/') && /\.wasm[\x01\x02]*$/.test(command);
       if (browserTasks && node?.kind === 0 && !node.redirects.length && !node.background && !node.negate
-        && ['python', 'python3', 'cargo'].includes(command) && !this.aliases.has(command) && !this.functions.has(command)) {
+        && (wasiPath || ['python', 'python3', 'cargo'].includes(command)) && !this.aliases.has(command) && !this.functions.has(command)) {
         if (interrupt && Atomics.load(interrupt, 0)) throw new Interrupted();
-        const args = this.expand(node.words.slice(1));
+        const [executable, ...args] = this.expand(node.words);
+        if (wasiPath) {
+          const [script] = this.files.request('resolve', executable);
+          return { ...empty(), cwd: this.env.PWD, wasi: { script, scriptArgument: executable, programArgs: args } };
+        }
         if (command === 'cargo') {
           const [action] = args;
           if (['new', 'init', 'build', 'check', 'test', 'tree', 'metadata', 'locate-project', 'pkgid', 'fetch', 'update', 'generate-lockfile', 'run', 'clippy'].includes(action)
