@@ -3,7 +3,7 @@ import { editorWasmResponse } from './zed/wasm-cache.js?v=4';
 
 const loading = document.querySelector('#loading');
 const progress = document.querySelector('#startup-progress');
-const build = '6cf3c1e047e5';
+const build = '04f617d80196';
 const gzip = true;
 const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

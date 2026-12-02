@@ -112,6 +112,8 @@ When the Rust language server is running, build errors and warnings from Cargo
 and standalone Rust files also appear
 in Project Diagnostics. They clear as the affected source changes or after a
 clean build.
+From a Rust buffer, open **task: spawn** to check the current package, check every target in the workspace, run the package tests, or run a binary. The Run task respects the Rust task variable `RUST_DEFAULT_PACKAGE_RUN`.
+
 Run **Run and Build → Cargo Test** from a Rust file or manifest to run its
 package tests. Click the run icon beside a Rust `#[test]` to run Cargo with that
 test name as its filter. Output appears in Zed's task terminal.
