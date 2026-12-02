@@ -73,6 +73,27 @@ test('running Python forwards arguments and keeps the active buffer and terminal
   assert.equal(worker.terminated, true);
 });
 
+test('a shell Python prompt stays open while idle and still accepts Ctrl-C', async t => {
+  const isolation = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
+  Object.defineProperty(globalThis, 'crossOriginIsolated', { configurable: true, value: true });
+  t.after(() => {
+    if (isolation) Object.defineProperty(globalThis, 'crossOriginIsolated', isolation);
+    else delete globalThis.crossOriginIsolated;
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const worker = new EventTarget();
+  worker.terminate = t.mock.fn();
+  const started = new Promise(resolve => { worker.postMessage = resolve; });
+  const bridge = new BrowserRunBridge({ list_browser_paths: () => '[]' }, () => worker);
+  const id = await bridge.openProjectProgram('browser-python', { root: '/home/web', cwd: '/home/web', pythonArgv: ['python3'] });
+  await started;
+  t.mock.timers.tick(300_001);
+  assert.equal(worker.terminate.mock.callCount(), 0);
+  await bridge.write(id, Uint8Array.of(3));
+  assert.equal((await bridge.read(id)).exitCode, 130);
+  assert.equal(worker.terminate.mock.callCount(), 1);
+});
+
 test('CPython WASI receives exact sys.argv values and preserves the exit code', { timeout: 20000 }, async t => {
   const scope = new EventTarget();
   scope.close = () => {};

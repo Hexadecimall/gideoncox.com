@@ -5,7 +5,7 @@ import { MAX_PROJECT, isLanguageProject, projectFiles, readProjectFile } from '.
 import { joinBytes } from './lsp-stream.js';
 
 const PROGRAMS = new Map([
-  ['browser-python', { label: 'Python', worker: '/editor/runtime/python/worker.js?v=argv-2', targets: ['python'] }],
+  ['browser-python', { label: 'Python', worker: '/editor/runtime/python/worker.js?v=python-cli-1', targets: ['python'] }],
   ['browser-wasi', { label: 'WebAssembly', worker: '/editor/runtime/compiler/worker.js?v=execute-wasi-1', targets: ['wasi-command'] }],
   ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=clang-source-links-1',
     targets: CLANG_TARGETS }],
@@ -24,8 +24,9 @@ function projectPath(path, root) {
 }
 
 async function readProject(zed, { cwd: root, script, source, command, target }, running) {
-  const inputs = new Map([[script, source]]);
-  let reserved = source.byteLength;
+  const inputs = new Map();
+  if (source) inputs.set(script, source);
+  let reserved = source?.byteLength ?? 0;
   let config;
   if (target === 'wasi' || command === 'browser-cc') {
     const configPath = `${root}/${BUILD_CONFIG}`;
@@ -93,7 +94,7 @@ async function saveCargoArtifacts(zed, root, { workspace, files }, running, save
 
 /** Binary terminal transport backed by a sandboxed WASI worker. */
 class BrowserTaskProcess {
-  constructor(worker, label, { onArtifact, onBuild, retainWorker, onLockfile, onManifest, onCargoArtifacts, exitLabel }) {
+  constructor(worker, label, { onArtifact, onBuild, retainWorker, onLockfile, onManifest, onCargoArtifacts, exitLabel, terminalPython }) {
     this.worker = worker;
     this.stdin = createStdin();
     this.decoder = new TextDecoder();
@@ -103,7 +104,8 @@ class BrowserTaskProcess {
     this.retainWorker = retainWorker;
     this.workerEvents = new AbortController();
     const listenerOptions = { signal: this.workerEvents.signal };
-    this.timer = setTimeout(() => this.fail(`${label} exceeded the five-minute task limit.`), 300000);
+    // A shell-launched interpreter can stay at its prompt until Ctrl-D or Ctrl-C.
+    if (!terminalPython) this.timer = setTimeout(() => this.fail(`${label} exceeded the five-minute task limit.`), 300000);
     worker.addEventListener('message', ({ data }) => {
       if (this.exitCode !== null) return;
       if (data.chunk instanceof Uint8Array) this.append(data.chunk);
@@ -219,19 +221,26 @@ export class BrowserRunBridge {
   accepts(options) { return PROGRAMS.has(options.command); }
   owns(id) { return id.startsWith(SESSION_PREFIX); }
 
-  async openProjectProgram(command, { root, cwd, script, scriptArgument, programArgs }) {
+  async openProjectProgram(command, { root, cwd, script, scriptArgument, programArgs, pythonArgv }) {
     const program = PROGRAMS.get(command);
-    if (!isLanguageProject(root) || (cwd !== root && !projectPath(cwd, root)) || !projectPath(script, root)) {
-      throw new Error(`Choose a ${program.label} file inside the open browser project.`);
+    if (!isLanguageProject(root) || (cwd !== root && !projectPath(cwd, root))) {
+      throw new Error('Choose a directory inside the open browser project.');
     }
-    const folders = globalThis.zedLocalFolders;
-    const bytes = command === 'browser-wasi' && folders?.rootFor(script)
-      ? folders.openFile(script).then(file => file.arrayBuffer()).then(buffer => new Uint8Array(buffer))
-      : readProjectFile(this.zed, script);
-    const source = await bytes.catch(() => undefined);
-    if (!source) throw new Error(`${program.label} could not open ${scriptArgument}.`);
+    const pythonCommand = command === 'browser-python' && Array.isArray(pythonArgv);
+    let source;
+    if (script !== undefined || !pythonCommand) {
+      if (!projectPath(script, root)) throw new Error(`Choose a ${program.label} file inside the open browser project.`);
+      const folders = globalThis.zedLocalFolders;
+      const bytes = command === 'browser-wasi' && folders?.rootFor(script)
+        ? folders.openFile(script).then(file => file.arrayBuffer()).then(buffer => new Uint8Array(buffer))
+        : readProjectFile(this.zed, script);
+      source = await bytes.catch(() => undefined);
+      if (!source && !pythonCommand) throw new Error(`${program.label} could not open ${scriptArgument}.`);
+    }
+    // CPython reports missing operands with its own diagnostic and exit code.
     return this.start({
-      root, cwd, script, scriptArgument, source, command, target: program.targets[0], programArgs,
+      root, cwd, script: source ? script : undefined, scriptArgument, source, command,
+      target: program.targets[0], programArgs, pythonArgv,
     });
   }
 
@@ -289,15 +298,16 @@ export class BrowserRunBridge {
     });
   }
 
-  async start({ root, cwd, script, scriptArgument, source, command, target, programArgs, cargoDirectory }) {
-    if (programArgs?.some(arg => typeof arg !== 'string' || arg.includes('\0'))) {
+  async start({ root, cwd, script, scriptArgument, source, command, target, programArgs, cargoDirectory, pythonArgv }) {
+    if ((pythonArgv ?? programArgs)?.some(arg => typeof arg !== 'string' || arg.includes('\0'))) {
       throw new Error('Program arguments must be strings without NUL characters.');
     }
     if (!globalThis.crossOriginIsolated) throw new Error('Open the top-level Zed page to run browser tasks.');
     const executeWasi = command === 'browser-wasi';
     const compiling = !executeWasi && command !== 'browser-python';
-    if (!isLanguageProject(root) || !projectPath(script, root) || !source
-      || (!executeWasi && source.byteLength > MAX_FILE)) throw new Error('The file is outside the browser project or too large.');
+    const interpreterOnly = command === 'browser-python' && Array.isArray(pythonArgv) && script === undefined;
+    if (!isLanguageProject(root) || (!interpreterOnly && (!projectPath(script, root) || !source))
+      || (!executeWasi && source?.byteLength > MAX_FILE)) throw new Error('The file is outside the browser project or too large.');
     const program = PROGRAMS.get(command);
     if (compiling && this.backgroundClippy) {
       const { id, ...check } = this.backgroundClippy;
@@ -346,6 +356,7 @@ export class BrowserRunBridge {
     };
     const process = new BrowserTaskProcess(worker, program.label, {
       onArtifact, onBuild, retainWorker, onLockfile: saveLock, onManifest: saveManifest, exitLabel,
+      terminalPython: command === 'browser-python' && Array.isArray(pythonArgv),
       onCargoArtifacts: target === 'cargo-build' && (artifacts => saveCargoArtifacts(this.zed, root, artifacts,
         () => process.exitCode === null, artifactSaved)),
     });
@@ -359,7 +370,7 @@ export class BrowserRunBridge {
         ? await projectFiles(this.zed, root, path => path !== script, running)
         : await readProject(this.zed, { cwd: root, script, source, command, target }, running);
       if (running()) process.worker.postMessage({
-        cwd, script, scriptArgument, files, command, target, programArgs, cargoDirectory, stdin: process.stdin.buffer,
+        cwd, script, scriptArgument, files, command, target, programArgs, pythonArgv, cargoDirectory, stdin: process.stdin.buffer,
         reusableClang, root, binary: executeWasi ? source : undefined,
       }, executeWasi ? [source.buffer] : []);
     };

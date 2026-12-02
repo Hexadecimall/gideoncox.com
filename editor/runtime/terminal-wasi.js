@@ -1,4 +1,4 @@
-import { Directory, File, OpenFile, wasi } from './rust/wasi/index.js';
+import { Directory, Fd, File, Inode, wasi } from './rust/wasi/index.js';
 import { makeStdinReader } from './python/stdin.js';
 
 const MAX_OUTPUT = 2 * 1024 * 1024;
@@ -78,12 +78,26 @@ export class TerminalOutput {
   }
 }
 
-export class TerminalStdin extends OpenFile {
+export class TerminalStdin extends Fd {
   constructor(buffer, output) {
-    super(new File([]));
+    super();
+    this.ino = Inode.issue_ino();
     this.input = makeStdinReader(buffer);
     this.output = output;
   }
+
+  fd_fdstat_get() {
+    const fdstat = new wasi.Fdstat(wasi.FILETYPE_CHARACTER_DEVICE, 0);
+    fdstat.fs_rights_base = BigInt(wasi.RIGHTS_FD_READ);
+    return { ret: wasi.ERRNO_SUCCESS, fdstat };
+  }
+
+  fd_filestat_get() {
+    return { ret: wasi.ERRNO_SUCCESS, filestat: new wasi.Filestat(this.ino, wasi.FILETYPE_CHARACTER_DEVICE, 0n) };
+  }
+
+  fd_seek() { return { ret: wasi.ERRNO_SPIPE, offset: 0n }; }
+  fd_tell() { return { ret: wasi.ERRNO_SPIPE, offset: 0n }; }
 
   fd_read(length) {
     this.output.flush();

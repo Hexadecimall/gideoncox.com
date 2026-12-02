@@ -162,7 +162,7 @@ test('the Ark worker reads and updates the live Zed project, expands globs, and 
   await assert.rejects(project.fs(browserRoot, 'read', [`${browserRoot}-outside/notes.txt`]), /outside/);
 });
 
-test('Browser Ark runs a saved Python script with exact arguments, stdin, and shell exit status', { timeout: 12000 }, async t => {
+test('Browser Ark runs CPython scripts, modules, commands and the interactive prompt', { timeout: 12000 }, async t => {
   const isolation = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
   Object.defineProperty(globalThis, 'crossOriginIsolated', { configurable: true, value: true });
   t.after(() => {
@@ -173,9 +173,14 @@ test('Browser Ark runs a saved Python script with exact arguments, stdin, and sh
   const cwd = `${root}/project/run`;
   const script = `${root}/project/argument demo.py`;
   const helper = `${root}/project/helper.py`;
+  const packageRoot = `${cwd}/sample`;
+  const moduleMain = packageRoot + '/__main__.py';
+  const moduleHelper = packageRoot + '/helper.py';
   const files = new Map([
     [script, 'import json, os, sys, helper\nprint(json.dumps([sys.argv, os.getcwd(), helper.text, input()]))\nsys.exit(23)'],
     [helper, 'text = "helper"'],
+    [moduleMain, 'import json, os, sys\nfrom .helper import value\nprint(json.dumps([__package__, value, os.getcwd(), sys.argv, sys.orig_argv]))\nsys.exit(9)'],
+    [moduleHelper, 'value = 42'],
   ]);
   const editor = {
     async terminal_project_fs(_root, operation, args) {
@@ -183,8 +188,9 @@ test('Browser Ark runs a saved Python script with exact arguments, stdin, and sh
       if (operation === 'list') {
         if (path === root) return JSON.stringify([root + '/project', 'd']);
         if (path === root + '/project') return JSON.stringify([cwd, 'd', script, 'f', helper, 'f']);
-        assert.equal(path, cwd);
-        return '[]';
+        if (path === cwd) return JSON.stringify([packageRoot, 'd']);
+        assert.equal(path, packageRoot);
+        return JSON.stringify([moduleMain, 'f', moduleHelper, 'f']);
       }
       assert.equal(operation, 'metadata');
       if (files.has(path)) return JSON.stringify(['f', String(encode.encode(files.get(path)).length)]);
@@ -220,5 +226,34 @@ test('Browser Ark runs a saved Python script with exact arguments, stdin, and sh
   ]);
   shell.write(id, encode.encode('echo $?\r'));
   await readThrough('\r\n23\r\n');
+
+  async function python(command, exitCode) {
+    shell.write(id, encode.encode(command + '\r'));
+    const output = await readThrough('Exit code: ' + exitCode + '\r\n');
+    assert.ok(output.includes('Exit code: ' + exitCode), output);
+    return output;
+  }
+  const moduleOutput = await python('python3 -m sample "two words" "" 雪', 9);
+  assert.deepEqual(JSON.parse(moduleOutput.split('\r\n').find(line => line.startsWith('["sample"'))), [
+    'sample', 42, cwd, [moduleMain, 'two words', '', '雪'], ['python3', '-m', 'sample', 'two words', '', '雪'],
+  ]);
+  const inline = await python(`python -O -c 'import sys; print((__debug__, sys.stdin.isatty(), sys.argv, sys.orig_argv[0]))' --flag`, 0);
+  assert.match(inline, /\(False, True, \['-c', '--flag'\], 'python'\)/);
+  const isolated = await python(`python3 -I -c 'import json, sys; print(json.dumps(sys.flags.isolated))'`, 0);
+  assert.match(isolated, /\r\n1\r\n/);
+  assert.doesNotMatch(isolated, /Could not find platform/);
+  assert.match(await python('python3 missing.py', 2), /can't open file/);
+  assert.match(await python('python3 --version', 0), /Python 3\.14\.10/);
+  assert.match(await python('python3 -m module_does_not_exist', 1), /No module named module_does_not_exist/);
+  assert.match(await python('python3 -c', 2), /Argument expected for the -c option/);
+
+  shell.write(id, encode.encode('python3\r'));
+  await readThrough('>>> ');
+  shell.write(id, encode.encode('count = 40\r'));
+  await readThrough('>>> ');
+  shell.write(id, encode.encode('count + 2\r'));
+  assert.match(await readThrough('>>> '), /\r\n42\r\n/);
+  shell.write(id, Uint8Array.of(4));
+  assert.match(await readThrough('\x1b[32mark:~/project/run $ '), /Exit code: 0/);
   assert.equal(browser.sessions.size, 0);
 });

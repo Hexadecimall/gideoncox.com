@@ -34,7 +34,11 @@ async function asset(url, consume) {
 }
 
 export async function loadBytes(name) {
-  return asset(await assetUrl(name), async stream => new Uint8Array(await new Response(stream).arrayBuffer()));
+  return loadVersionedBytes(await assetUrl(name));
+}
+
+export function loadVersionedBytes(url) {
+  return asset(url, async stream => new Uint8Array(await new Response(stream).arrayBuffer()));
 }
 
 export async function loadModule(name) {

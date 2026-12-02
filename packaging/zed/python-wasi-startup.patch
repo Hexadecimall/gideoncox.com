@@ -1,0 +1,43 @@
+--- a/Programs/python.c
++++ b/Programs/python.c
+@@ -1,6 +1,9 @@
+ /* Minimal main program -- everything is loaded from the library */
+ 
+ #include "Python.h"
++#ifdef __wasi__
++#include <unistd.h>
++#endif
+ 
+ #ifdef MS_WINDOWS
+ int
+@@ -12,6 +15,14 @@
+ int
+ main(int argc, char **argv)
+ {
++#ifdef __wasi__
++    /* WASI starts at /. The terminal supplies its working directory in PWD. */
++    const char *cwd = getenv("PWD");
++    if (cwd && chdir(cwd) < 0) {
++        perror("python: working directory");
++        return 1;
++    }
++#endif
+     return Py_BytesMain(argc, argv);
+ }
+ #endif
+--- a/Modules/main.c
++++ b/Modules/main.c
+@@ -65,6 +65,13 @@
+         goto done;
+     }
+ 
++#ifdef __wasi__
++    /* The browser mounts the standard library here, including in -I/-E mode. */
++    status = PyConfig_SetString(&config, &config.home, L"/usr");
++    if (_PyStatus_EXCEPTION(status)) {
++        goto done;
++    }
++#endif
+     status = Py_InitializeFromConfig(&config);
+     if (_PyStatus_EXCEPTION(status)) {
+         goto done;

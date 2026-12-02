@@ -6,7 +6,12 @@ It reads from a temporary copy of the browser workspace, including the active
 buffer's unsaved text. The run receives terminal input and streams its output
 back to Zed. Ctrl-C ends the worker and Ctrl-D closes standard input.
 
-The runtime downloads on first run. There is no native connector or execution
+In the Zed terminal, `python3` opens CPython’s interactive prompt. Use
+`python3 -m package` to run a module or `python3 -c 'print(2 + 2)'` to
+run a command. CPython parses its usual command-line flags and receives the
+current terminal directory. The shell exposes the exit code in `$?`.
+
+The runtime and standard library are cached by version after first use. There is no native connector or execution
 server. The worker's WASI filesystem is in memory and changes last only for
 that run. The runtime includes Python's portable standard library. Native
 extensions, sockets, subprocesses and package installation are unavailable.
@@ -32,6 +37,10 @@ CI build-root prefix with the same-length relative prefix `./ruff-build/`.
 - [CPython 3.14.10](https://www.python.org/downloads/release/python-31410/)
 - [WASI SDK 24](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-24)
 - [WASI browser filesystem](https://github.com/bjorn3/browser_wasi_shim/tree/v0.4.2), also used by the Rust runtime
+
+Apply `packaging/zed/python-wasi-startup.patch` to the CPython source with
+`patch -p1` before building. The patch starts CPython in the terminal’s
+working directory and sets its library home for isolated mode.
 
 Build CPython using its `Tools/wasm/wasi` script and WASI SDK 24. Pass
 `--without-ensurepip --disable-test-modules --prefix=/usr` to configure. Run

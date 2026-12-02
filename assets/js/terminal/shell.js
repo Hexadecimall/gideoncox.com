@@ -93,15 +93,15 @@ export class Shell {
           this.status = args.length && args[0] !== '--help' ? 2 : 0;
           return { ...empty(this.status), out: 'Usage: cargo new [options] path | cargo init [options] [path] | cargo check [options] | cargo build [options] | cargo run [options] [-- args] | cargo test [options] | cargo bench [options] | cargo clippy [options] [-- lint flags] | cargo tree [options] | cargo metadata [options] | cargo locate-project [options] | cargo pkgid [options] [spec] | cargo fetch [options] | cargo generate-lockfile [options] | cargo update [options] | cargo add [options] crate[@version] | cargo add --path directory | cargo remove [options] crate\n', cwd: this.env.PWD };
         }
-        const endOfOptions = args[0] === '--';
-        if (endOfOptions) args.shift();
-        const [scriptArgument, ...programArgs] = args;
-        if (!scriptArgument || (!endOfOptions && scriptArgument.startsWith('-'))) {
-          this.status = 2;
-          return { ...empty(2), err: `Usage: ${command} script.py [args]\n`, cwd: this.env.PWD };
+        const python = { pythonArgv: [executable, ...args] };
+        // Prioritize a named script in the project snapshot. CPython itself
+        // parses interpreter options, module names and all script arguments.
+        const operand = args[0] === '--' ? args[1] : args[0];
+        if (operand && (args[0] === '--' || !operand.startsWith('-'))) {
+          [python.script] = this.files.request('resolve', operand);
+          python.scriptArgument = operand;
         }
-        const [script] = this.files.request('resolve', scriptArgument);
-        return { ...empty(), cwd: this.env.PWD, python: { script, scriptArgument, programArgs } };
+        return { ...empty(), cwd: this.env.PWD, python };
       }
       const result = this.execute(tree);
       return { ...result, cwd: this.files.request('cwd')[0], exited: this.flow?.kind === 'exit' };
