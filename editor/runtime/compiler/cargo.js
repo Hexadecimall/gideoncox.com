@@ -4,7 +4,7 @@ import { loadArchive, loadBytes, loadModule } from './assets.js?v=libtest-1';
 import { collectDiagnostics, rustTerminalOutput } from './rust-output.js';
 import { MAX_TOOL_BYTES } from './cargo-imports.js?v=registry-1';
 import { CargoRegistry, offlineCargoRegistry } from './cargo-registry.js?v=offline-1';
-import { cargoNetworkOptions } from './cargo-dependencies.js?v=cargo-config-1';
+import { cargoNetworkOptions } from './cargo-dependencies.js?v=dependency-preview-1';
 import { loadRustToolchain, RUST_ENV, runRustTool } from './rustc.js?v=registry-mount-1';
 
 import { compilerManifest } from './manifest.js';
@@ -564,6 +564,10 @@ export async function compileCargo(directory, manifest, source, output, { clippy
       }
     }
     return { code: result.code };
+  }
+  // Native Cargo validates the preview inside the snapshot. No project writes are needed.
+  if (dependencyEdit?.args.some(arg => arg === '--dry-run' || arg === '-n')) {
+    return cargo([dependencyEdit.action, ...dependencyEdit.args], bytes => output.write(bytes));
   }
   const metadata = await cargo(['metadata', '--no-deps', '--format-version', '1']);
   if (metadata.code) return { code: metadata.code };

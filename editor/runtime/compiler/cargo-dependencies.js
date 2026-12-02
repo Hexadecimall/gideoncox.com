@@ -68,7 +68,7 @@ export function selectCargoManifest(action, args, root, cwd) {
   return { script, programArgs };
 }
 
-const sharedFlags = new Set(['--dev', '--build', '--offline', '--frozen', '--locked']);
+const sharedFlags = new Set(['--dev', '--build', '--offline', '--frozen', '--locked', '--dry-run', '-n']);
 const addFlags = new Set(['--optional', '--no-optional', '--default-features', '--no-default-features']);
 const addValues = new Set(['--path', '--rename', '--features', '-F']);
 
@@ -80,13 +80,13 @@ export function cargoDependencyArgs(action, args, root, cwd) {
       result.push(arg);
       continue;
     }
-    const attached = /^-p=?(.+)$/.exec(arg);
+    const attached = /^(-[pF])=?(.+)$/.exec(arg);
     const equal = arg.indexOf('=');
-    const flag = attached ? '-p' : equal < 0 ? arg : arg.slice(0, equal);
+    const flag = attached ? attached[1] : equal < 0 ? arg : arg.slice(0, equal);
     if (!['--config', '--target', '-p', '--package'].includes(flag) && !(action === 'add' && addValues.has(flag))) {
       throw new Error(`Unsupported browser option for cargo ${action}: ${flag}`);
     }
-    const value = attached?.[1] ?? (equal < 0 ? args[++index] : arg.slice(equal + 1));
+    const value = attached?.[2] ?? (equal < 0 ? args[++index] : arg.slice(equal + 1));
     if (!value || value.startsWith('-')) throw new Error(`${flag} requires a value.`);
     result.push(flag, flag === '--path' ? '/workspace' + resolveCargoPath(value, root, cwd).slice(root.length) : value);
   }

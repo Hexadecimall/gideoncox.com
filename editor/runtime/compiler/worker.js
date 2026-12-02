@@ -303,7 +303,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = job.target === 'cargo-info' && !job.script ? undefined : relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=clippy-save-settings-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=dependency-preview-1');
   const manifest = source && findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -330,10 +330,10 @@ async function rustBuild(job, settings, output) {
     if (!manifest || !job.programArgs?.length) throw new Error('Choose a Cargo package and a dependency.');
     const action = job.target === 'cargo-add' ? 'add' : 'remove';
     const original = name => job.files.find(([path]) => path === job.cwd + '/' + name)?.[1];
-    const { cargoDependencyArgs } = await import('./cargo-dependencies.js?v=cargo-config-1');
+    const { cargoDependencyArgs } = await import('./cargo-dependencies.js?v=dependency-preview-1');
     const args = cargoDependencyArgs(action, job.programArgs, job.cwd, job.cargoDirectory ?? job.cwd);
     const { code, manifests, lockfile } = await buildCargo({ dependencyEdit: { action, args } });
-    if (code === 0) postMessage({
+    if (manifests) postMessage({
       cargoManifests: manifests,
       lockfile: lockfile && { ...lockfile, original: original(lockfile.path) },
     });

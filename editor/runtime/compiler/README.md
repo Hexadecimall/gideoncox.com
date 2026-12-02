@@ -151,6 +151,7 @@ a package name to inspect an already downloaded version.
 
 In Zed's browser terminal, `cargo add itoa@1` adds a public dependency and
 `cargo remove itoa` removes it. Both commands save the manifest and lockfile.
+Preview either operation with `--dry-run` or `-n`. Cargo reports the proposed change and leaves both files untouched.
 In a workspace, `cargo add -p client itoa@1` adds the dependency to the
 `client` package from any member directory. Use `cargo remove -p client itoa` to remove it.
 When Cargo removes the last member using an inherited dependency, it updates

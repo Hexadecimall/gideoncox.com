@@ -1231,6 +1231,13 @@ test('Cargo edits the selected workspace member from another package directory',
     'other/Cargo.toml': pkg('other'), 'other/src/lib.rs': '',
   };
   const job = { command: 'browser-rust', script: 'other/Cargo.toml', files, cargoDirectory: cwd + '/other' };
+  const preview = await run({ ...job, target: 'cargo-add', programArgs: ['-n', '-pclient', '--path', '../widget'] });
+  assert.equal(preview.code, 0, preview.output);
+  assert.match(preview.output, /Adding widget/);
+  assert.match(preview.output, /dry.run/i);
+  assert.equal(preview.manifestEdit, undefined);
+  assert.equal(preview.lockfile, undefined);
+  assert.equal(preview.fetched.has('rustc.wasm.gz'), false);
   const add = await run({ ...job, target: 'cargo-add', programArgs: ['-pclient', '--path', '../widget'] });
   assert.equal(add.code, 0, add.output);
   const edits = add.manifestEdit.cargoManifests;
@@ -1241,6 +1248,14 @@ test('Cargo edits the selected workspace member from another package directory',
   const result = await run({ ...job, target: 'cargo-run', programArgs: ['--locked', '-p', 'client'] });
   assert.equal(result.code, 0, result.output);
   assert.match(result.output, /42/);
+  const removalPreview = await run({ ...job, target: 'cargo-remove', programArgs: ['--dry-run', '--package=client', 'widget'] });
+  assert.equal(removalPreview.code, 0, removalPreview.output);
+  assert.match(removalPreview.output, /Removing widget/);
+  assert.equal(removalPreview.manifestEdit, undefined);
+  assert.equal(removalPreview.lockfile, undefined);
+  const invalidPreview = await run({ ...job, target: 'cargo-remove', programArgs: ['-n', '-pclient', 'missing'] });
+  assert.equal(invalidPreview.code, 101);
+  assert.equal(invalidPreview.manifestEdit, undefined);
   const remove = await run({ ...job, target: 'cargo-remove', programArgs: ['--package=client', 'widget'] });
   assert.equal(remove.code, 0, remove.output);
   assert.deepEqual(remove.manifestEdit.cargoManifests.map(edit => edit.path), ['client/Cargo.toml']);
@@ -1280,7 +1295,7 @@ test('Cargo adds and removes a renamed local dev dependency from a package subdi
   };
   const job = { command: 'browser-rust', script: 'app/Cargo.toml', files, cargoDirectory: cwd + '/app/src' };
   const add = await run({ ...job, target: 'cargo-add', programArgs: [
-    '--dev', '--path', '../../local crates/widget', '--rename', 'tool', '--no-default-features', '--features=answer',
+    '--dev', '--path', '../../local crates/widget', '--rename', 'tool', '--no-default-features', '-Fanswer',
   ] });
   assert.equal(add.code, 0, add.output);
   assert.equal(add.fetched.has('rustc.wasm.gz'), false);
