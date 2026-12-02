@@ -303,7 +303,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = job.target === 'cargo-info' && !job.script ? undefined : relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=rust-output-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-keep-going-1');
   const manifest = source && findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {

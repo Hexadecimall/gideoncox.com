@@ -202,6 +202,8 @@ Use `cargo tree -e features -i widget` to trace which packages enabled a
 feature on `widget`, or `cargo tree --target all` to include other platforms.
 Use `cargo check --workspace --all-targets` to type-check the workspace, or
 `cargo build -p widget --features tracing` to build one package with a feature enabled.
+Pass `--keep-going` to Cargo Build, Check, or Clippy in the terminal to collect diagnostics
+from independent workspace members after a compilation error.
 Both `cargo build` and **Run and Build → Cargo Build** save workspace binaries
 and libraries under `target/wasm32-wasip1/` in the workspace root.
 The terminal prints the saved paths. For example, a debug binary named `app`

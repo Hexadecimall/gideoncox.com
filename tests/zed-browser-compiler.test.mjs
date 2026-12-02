@@ -595,6 +595,15 @@ test('Cargo check selects workspace packages and features and reports type error
   assert.equal(broken.code, 101, broken.output);
   assert.match(broken.output, /mismatched types/);
   assert.ok(broken.cargoDiagnostics.some(item => item.path.endsWith('/broken/src/lib.rs')));
+  for (const target of ['cargo-check', 'cargo-build', 'clippy']) {
+    const both = await run({ ...job, target, cargoDirectory: cwd, programArgs: ['--workspace', '--keep-going'] });
+    assert.equal(both.code, 101, both.output);
+    assert.match(both.output, /enable fast/);
+    assert.match(both.output, /mismatched types/);
+    assert.deepEqual(both.cargoDiagnostics.map(file => file.path).sort(), [
+      cwd + '/broken/src/lib.rs', cwd + '/core/src/lib.rs',
+    ]);
+  }
   const help = await run({ ...job, programArgs: ['--help'] });
   assert.equal(help.code, 0, help.output);
   assert.match(help.output, /cargo check/i);

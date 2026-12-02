@@ -185,7 +185,7 @@ async function runCompiler(compiler, root, request, loadHostLibraries, command =
 // output directory, and diagnostic protocol.
 function buildArguments(args) {
   const switches = ['--workspace', '--all', '--all-features', '--no-default-features', '--release',
-    '--lib', '--bins', '--examples', '--tests', '--benches', '--all-targets', '--locked', '--offline', '--frozen'];
+    '--lib', '--bins', '--examples', '--tests', '--benches', '--all-targets', '--keep-going', '--locked', '--offline', '--frozen'];
   const withValue = ['--package', '-p', '--exclude', '--features', '-F', '--bin', '--example', '--test', '--bench', '--profile', '--config'];
   const options = [];
   for (let index = 0; index < args.length; index++) {
