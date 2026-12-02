@@ -339,9 +339,12 @@ export class LocalFolders {
     const skip = new Set(['.git', '.config', '.venv', '__pycache__', 'target', 'node_modules']);
     for (let index = 0; index < queue.length && index < limit; index++) {
       const [parent, handle] = queue[index];
+      const names = [];
       for await (const entry of handle.values()) {
         if (!running()) return;
-        if (!safePart(entry.name) || skip.has(entry.name)) continue;
+        if (!safePart(entry.name)) continue;
+        names.push(entry.name);
+        if (skip.has(entry.name)) continue;
         const name = `${parent}/${entry.name}`;
         if (entry.kind === 'directory') {
           if (queue.length < limit) queue.push([name, entry]);
@@ -350,6 +353,8 @@ export class LocalFolders {
           if (++count === limit) return;
         }
       }
+      // Only a complete listing can be compared with a later disk poll.
+      this.watches.get(this.rootFor(parent))?.remember(parent, 'directory', directoryRevision(names));
     }
   }
 

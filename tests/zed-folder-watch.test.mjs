@@ -12,6 +12,7 @@ function fixture() {
     name: 'watch-fixture', kind: 'directory',
     async isSameEntry(other) { return this === other; },
     async *keys() { yield* originals.keys(); },
+    async *values() { for (const name of originals.keys()) yield await this.getFileHandle(name); },
     async getDirectoryHandle() { throw missing(); },
     async getFileHandle(name) {
       if (!originals.has(name)) throw missing();
@@ -30,6 +31,20 @@ function fixture() {
   };
   return { originals, root };
 }
+
+test('a language-server scan observes later disk additions without a project panel listing', async () => {
+  const { originals, root } = fixture();
+  const folders = new LocalFolders();
+  const path = await folders.mount(root);
+  originals.set('notes.txt', { revision: 1, text: '' });
+  assert.deepEqual(await folders.listFiles(path, file => file.endsWith('.py'), 10), [path + '/old.py']);
+  assert.deepEqual(await folders.drainChanges(), []);
+  // Stopping midway through a later scan must preserve the complete baseline.
+  await folders.listFiles(path, () => true, 1);
+  originals.set('new.py', { revision: 1, text: 'import old' });
+  originals.delete('old.py');
+  assert.deepEqual((await folders.drainChanges()).sort(), [path + '/new.py', path + '/old.py']);
+});
 
 test('a picked device file reopens in its active worktree even when mounted twice', async () => {
   const folders = new LocalFolders();
