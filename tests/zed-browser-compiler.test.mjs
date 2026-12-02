@@ -854,6 +854,51 @@ test('Cargo checks, unpacks, and compiles direct and transitive sparse registry 
   assert.match(fresh.output, /crate answer: 102/);
 });
 
+test('Cargo gives rust-analyzer the generated sources and environment of a registry dependency', async () => {
+  const manifest = name => `[package]\nname="${name}"\nversion="0.1.0"\nedition="2021"\n`;
+  const name = 'buildfixture';
+  const archive = crateTar(name, {
+    'Cargo.toml': manifest(name),
+    'src/lib.rs': 'include!(env!("API_PATH"));',
+    'build.rs': `fn main() {
+      let dir = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+      std::fs::write(dir.join("api.rs"), "pub fn answer() -> &'static str { include_str!(\\"message.txt\\") }").unwrap();
+      std::fs::write(dir.join("message.txt"), "generated answer").unwrap();
+      println!("cargo:rustc-env=API_PATH={}", dir.join("api.rs").display());
+      println!("cargo:rustc-cfg=uses_generated_api");
+    }`,
+  }, '0.1.0');
+  const index = { name, vers: '0.1.0', deps: [], features: {}, yanked: false,
+    cksum: createHash('sha256').update(archive).digest('hex') };
+  const registry = new Map([
+    ['https://index.crates.io/config.json', '{"dl":"https://static.crates.io/crates"}'],
+    ['https://index.crates.io/bu/il/buildfixture', JSON.stringify(index) + '\n'],
+    ['https://static.crates.io/crates/buildfixture/buildfixture-0.1.0.crate', archive],
+  ]);
+  const files = {
+    'Cargo.toml': manifest('uses-library') + '[dependencies]\nbuildfixture="=0.1.0"\n',
+    'src/main.rs': 'fn main() { println!("{}", buildfixture::answer()); }',
+  };
+  const job = { command: 'browser-rust', script: 'src/main.rs', files, registry };
+  const cargo = await run(job);
+  assert.equal(cargo.code, 0, cargo.output);
+  assert.match(cargo.output, /generated answer/);
+  const snapshot = cargo.buildOutput.registry;
+  const lib = snapshot.libraries.find(lib => lib.name === name);
+  const sources = new Map(lib.files);
+  assert.match(new TextDecoder().decode(sources.get(lib.env.API_PATH)), /pub fn answer/);
+  assert.equal(new TextDecoder().decode(sources.get(lib.outDir + '/message.txt')), 'generated answer');
+  const inputs = new Map(Object.entries(files).map(([path, text]) => [cwd + '/' + path, encoder.encode(text)]));
+  const project = browserRustProject(inputs, cwd, new Map(), [{ root: cwd, ...snapshot }]);
+  const dependency = project.crates.find(crate => crate.display_name === name);
+  assert.equal(dependency.env.API_PATH, dependency.env.OUT_DIR + '/api.rs');
+  assert.ok(dependency.source.include_dirs.includes(lib.outDir));
+  assert.ok(dependency.cfg.includes('uses_generated_api'));
+  const rebuilt = await run(job);
+  assert.equal(rebuilt.code, 0, rebuilt.output);
+  assert.equal(rebuilt.buildOutput.registry.libraries[0].outDir, lib.outDir);
+});
+
 test('Cargo discovers nested config from the terminal and builds with a relative vendor directory', async () => {
   const pkg = (name, rest = '') => `[package]\nname="${name}"\nversion="0.1.0"\nedition="2021"\n${rest}`;
   const files = {

@@ -303,7 +303,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-artifacts-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=registry-output-1');
   const manifest = findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -319,7 +319,7 @@ async function rustBuild(job, settings, output) {
     const result = await compileCargo(project.dir, manifest, source, output, { ...options, workingDirectory, onLockfile });
     if (result.buildOutput) {
       try {
-        const { saveRegistry } = await import('../rust/registry-cache.js?v=vendor-links-1');
+        const { saveRegistry } = await import('../rust/registry-cache.js?v=registry-output-1');
         const directory = workingDirectory ? job.cwd + '/' + workingDirectory : job.cwd;
         await saveRegistry(job.cwd, job.files, resolvedLock, result.buildOutput, directory);
       } catch { /* Cargo and the running language server still work without persistent storage. */ }

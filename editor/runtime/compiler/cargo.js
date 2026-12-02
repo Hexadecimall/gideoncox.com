@@ -7,7 +7,7 @@ import { cargoNetworkOptions } from './cargo-dependencies.js?v=cargo-config-1';
 import { loadRustToolchain, RUST_ENV, runRustTool } from './rustc.js?v=registry-mount-1';
 
 import { compilerManifest } from './manifest.js';
-import { CargoAnalysis } from './cargo-analysis.js?v=vendor-links-1';
+import { CargoAnalysis } from './cargo-analysis.js?v=registry-output-1';
 
 const PROJECT = '/workspace';
 const BUILD = '/build';
@@ -669,7 +669,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   saveLockfile();
   if (build.code) return { code: build.code, diagnostics };
   const buildOutput = buildScriptOutput(root, cargoMessages);
-  buildOutput.registry = analysis.snapshot(cargoMessages, path => lookup(root, path));
+  buildOutput.registry = await analysis.snapshot(cargoMessages, path => lookup(root, path));
   buildOutput.workspace = project.workspace_root;
   if (buildOnly && !checkOnly) {
     return { code: 0, diagnostics, buildOutput, cargoArtifacts: workspaceArtifacts(project, cargoMessages, root) };

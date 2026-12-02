@@ -168,10 +168,16 @@ function linkCargoCrates(crates, registries) {
     const indices = new Map();
     for (const lib of libraries) {
       indices.set(lib.source, crates.length);
+      const env = { CARGO_MANIFEST_DIR: lib.base };
+      for (const [name, value] of Object.entries(lib.env ?? {})) {
+        env[name] = value === '/workspace' || value.startsWith('/workspace/')
+          ? root + value.slice('/workspace'.length) : value;
+      }
+      if (lib.outDir) env.OUT_DIR = lib.outDir;
       crates.push({
         display_name: lib.name, root_module: lib.source, edition: lib.edition, cfg: lib.cfg,
-        env: { CARGO_MANIFEST_DIR: lib.base }, deps: [], is_workspace_member: false,
-        source: { include_dirs: [lib.base], exclude_dirs: [] },
+        env, deps: [], is_workspace_member: false,
+        source: { include_dirs: lib.outDir ? [lib.base, lib.outDir] : [lib.base], exclude_dirs: [] },
       });
     }
     const indexFor = source => source.startsWith('/workspace/')

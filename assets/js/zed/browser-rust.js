@@ -2,7 +2,7 @@ import { BrowserLanguageServer } from './browser-language-server.js?v=generated-
 
 import { sourceLocations } from '../../../editor/runtime/rust/source-locations.js';
 import { SYSROOT } from '../../../editor/runtime/rust/standard-library.js';
-import { analysisBytes, isCargoInput, restoreRegistries } from '../../../editor/runtime/rust/registry-cache.js?v=vendor-links-1';
+import { analysisBytes, isCargoInput, restoreRegistries } from '../../../editor/runtime/rust/registry-cache.js?v=registry-output-1';
 
 const MAX_GENERATED_BYTES = 8 * 1024 * 1024;
 const MAX_BUILD_PACKAGES = 32;
@@ -22,7 +22,7 @@ function loadRustRuntime(signal) {
 }
 
 export class BrowserRust extends BrowserLanguageServer {
-  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=generated-source-1', { type: 'module' }),
+  constructor(zed, makeWorker = () => new Worker('/editor/runtime/rust/worker.js?v=registry-output-1', { type: 'module' }),
     checkOnSave, loadRuntime = loadRustRuntime) {
     super(zed, {
       command: 'rust-analyzer', makeWorker,
@@ -109,7 +109,7 @@ export class BrowserRust extends BrowserLanguageServer {
         if (bytes) return materialize(path, bytes);
       }));
     }
-    if ([...paths].some(path => path.startsWith('/cargo-home/registry/src/'))) {
+    if ([...paths].some(path => path.startsWith('/cargo-home/registry/'))) {
       for (const snapshot of this.snapshotsFor(root)) {
         for (const { files } of snapshot.libraries) {
           for (const [path, bytes] of files) {

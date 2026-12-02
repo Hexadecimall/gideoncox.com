@@ -1,5 +1,4 @@
-// The cache holds public crate sources and Cargo's resolved edges. Workspace files
-// contribute only their paths and digests to the input fingerprint.
+// Each workspace keeps its resolved dependencies and their last successful build outputs.
 const DATABASE = 'zed-rust-registry-analysis-v1';
 const STORE = 'workspaces';
 const encoder = new TextEncoder();
@@ -55,7 +54,8 @@ function result(request) {
 export function analysisBytes({ libraries, links }) {
   const linksBytes = encoder.encode(JSON.stringify(links)).byteLength;
   return libraries.reduce((total, lib) =>
-    total + lib.files.reduce((sum, [, bytes]) => sum + bytes.byteLength, 0), linksBytes);
+    total + (lib.env ? encoder.encode(JSON.stringify(lib.env)).byteLength : 0)
+      + lib.files.reduce((sum, [, bytes]) => sum + bytes.byteLength, 0), linksBytes);
 }
 
 export async function saveRegistry(root, files, resolvedLock, { workspace, registry, manifests }, workingDirectory) {
