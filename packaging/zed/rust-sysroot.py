@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Pack Rust source and target metadata used for browser analysis."""
 import gzip
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tarfile
 
 
 VERSION = "1.98.1"
@@ -23,6 +26,13 @@ def rustc(*arguments):
         text=True,
         env={**os.environ, "RUSTC_BOOTSTRAP": "1"},
     )
+
+
+def add_file(archive, name, data):
+    entry = tarfile.TarInfo(name)
+    entry.size = len(data)
+    archive.addfile(entry, io.BytesIO(data))
+
 
 
 def main():
@@ -51,10 +61,16 @@ def main():
         "targetSpec": rustc("--target", TARGET, "-Z", "unstable-options", "--print", "target-spec-json"),
     }
     output.mkdir(parents=True, exist_ok=True)
-    with (output / "sysroot.json.gz").open("wb") as compressed:
-        with gzip.GzipFile(filename="", mode="wb", fileobj=compressed, mtime=0) as archive:
-            archive.write(json.dumps({"info": info, "source": source}, ensure_ascii=False, separators=(",", ":")).encode())
-    print(f"Packed {len(source)} Rust source files.")
+    path = output / "sysroot.tar.gz"
+    with path.open("wb") as compressed:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=compressed, compresslevel=9, mtime=0) as stream:
+            with tarfile.open(fileobj=stream, mode="w|", format=tarfile.USTAR_FORMAT) as archive:
+                add_file(archive, "toolchain.json", json.dumps(info).encode())
+                for name, text in source.items():
+                    add_file(archive, name, text.encode())
+    compressed = path.read_bytes()
+    size = int.from_bytes(compressed[-4:], "little")
+    print(f"{len(source)} files, {size} archive bytes, SHA-256 {hashlib.sha256(compressed).hexdigest()}")
 
 
 if __name__ == "__main__":

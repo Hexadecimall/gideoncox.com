@@ -8,7 +8,7 @@ const MAX_GENERATED_BYTES = 8 * 1024 * 1024;
 const MAX_BUILD_PACKAGES = 32;
 
 function loadRustRuntime(signal) {
-  const worker = new Worker('/editor/runtime/rust/load-runtime.js?v=1', { type: 'module' });
+  const worker = new Worker('/editor/runtime/rust/load-runtime.js?v=source-archive-1', { type: 'module' });
   return new Promise((resolve, reject) => {
     signal.onabort = () => reject(new Error('Rust language server startup was cancelled.'));
     worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data);

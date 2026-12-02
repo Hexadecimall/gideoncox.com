@@ -1,7 +1,7 @@
+import { readTar } from '../tar.js';
 import { compilerManifest } from './manifest.js';
 
 const CACHE = 'zed-compiler-assets-v1';
-const decoder = new TextDecoder();
 
 async function assetUrl(name) {
   const hash = (await compilerManifest())[name];
@@ -47,28 +47,9 @@ export function loadVersionedModule(url) {
   })));
 }
 
-function tarField(bytes, start, length) {
-  return decoder.decode(bytes.subarray(start, start + length)).split('\0', 1)[0];
-}
-
 export async function loadArchive(name) {
   return asset(await assetUrl(name), async stream => {
     const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-    const files = new Map();
-    for (let offset = 0; offset + 512 <= bytes.length;) {
-      const filename = tarField(bytes, offset, 100);
-      if (!filename) return files;
-      const prefix = tarField(bytes, offset + 345, 155);
-      const path = prefix ? `${prefix}/${filename}` : filename;
-      const size = Number.parseInt(tarField(bytes, offset + 124, 12), 8);
-      const type = bytes[offset + 156];
-      offset += 512;
-      if (!Number.isSafeInteger(size) || size < 0 || offset + size > bytes.length || (type && type !== 48)) {
-        throw new Error(`Invalid compiler archive ${name}.`);
-      }
-      files.set(path, bytes.subarray(offset, offset + size));
-      offset += Math.ceil(size / 512) * 512;
-    }
-    throw new Error(`Truncated compiler archive ${name}.`);
+    return readTar(bytes, `compiler archive ${name}`);
   });
 }

@@ -32,6 +32,21 @@ RUST_PATH_EXAMPLES = {
     'lib/rustlib/wasm32-wasip1-threads/lib/libstd-9d7bbafe636fd70f.rlib':
         '42467bbe01dc25ae49a8b8d9f367e122f22b5b1a3b28cf25b400dd674210ec48',
 }
+# These pinned Rust 1.98.1 files contain upstream path examples, tests and documentation.
+RUST_SOURCE_PATH_EXAMPLES = {
+    'backtrace/src/dbghelp.rs': '650fdf7c429c58fec6dd3b05d1f35026f7351c48de8d86c5078ee1ceac98369c',
+    'std/benches/path.rs': 'a45e000c97b99ff853a1c499680ddd5fb89a4552778ac44697955850ec7ec379',
+    'std/src/env.rs': '4707bb7cb940f1978e7dd535f6dc862baabade4e67dc4440435b8517c3ca91e3',
+    'std/src/fs.rs': 'd90d36fa6f8f80a62530e86ff5898cd75e8ed4fc19997e24d7a340a9b97479c6',
+    'std/src/fs/tests.rs': '93cdf5479a281c1a74a77ba62c019d89fe070fa470e07471b64bee5677ca40e1',
+    'std/src/path.rs': '952adc88d6eff62ac326065f2178c8f05eadf9c9044d2c9d34e64445cde2768c',
+    'std/src/sync/mpmc/array.rs': '3b7cce4fa348ff357658c44fa9def9bffe7ed6ff97a6ab4be74da3a0350e804c',
+    'std/src/sys/path/windows.rs': '52479e81fd268561ab141251f850de1aff2fd742505b22f966aff5bb1e5a9998',
+    'std/src/sys/path/windows/tests.rs': '9e948011c27a510c95f3846d27433db5c26c5cdb8e09a74d0dbdc7af17413ac8',
+    'std/src/sys/process/windows/tests.rs': 'da3ef3b3b774153074c095da8aa94a446f71480936a313775323781baef46e9a',
+    'std/tests/env_modify.rs': 'a9167dc82a661902232cdb2148eb497ba9823295c77fa72f2e7a8c3efae675a9',
+    'std/tests/path.rs': '363fb12d2ec31d33116cf6b1ee5500ca12391e7b1c3671e6091d8855fe4090b2',
+}
 PATTERNS = {
     'native Windows path': re.compile(r'(?<!\w)[A-Za-z]:[\\/]+[\w][\w. -]{2,}[\\/]+[\w.-]'),
     'native root home path': re.compile(r'(?<![\w./-])/root(?:/|(?=[\s\x00\'"<>]|$))'),
@@ -83,6 +98,7 @@ def audit(root):
         try:
             if path.name.endswith(('.tar.gz', '.tgz')):
                 examples = {
+                    'editor/runtime/rust/sysroot.tar.gz': RUST_SOURCE_PATH_EXAMPLES,
                     'editor/runtime/compiler/zig-sdk.tar.gz': ZIG_PATH_EXAMPLES,
                     'editor/runtime/compiler/rust-sysroot.tar.gz': RUST_PATH_EXAMPLES,
                     'editor/runtime/compiler/rust-host-sysroot.tar.gz': RUST_PATH_EXAMPLES,

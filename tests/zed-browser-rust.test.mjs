@@ -272,15 +272,33 @@ test('restoring registry sources requires matching Cargo inputs and Rust toolcha
   assert.notEqual(await fromTools(), fromToolsKey, 'a new terminal config changes the resolved dependency inputs');
 });
 
+async function loadBundledLibrary() {
+  const { createReadStream } = await import('node:fs');
+  const { Readable } = await import('node:stream');
+  const { readStandardLibrary } = await import('../editor/runtime/rust/sysroot-archive.js');
+  const archive = new URL('../editor/runtime/rust/sysroot.tar.gz', import.meta.url);
+  return readStandardLibrary(Readable.toWeb(createReadStream(archive)).pipeThrough(new DecompressionStream('gzip')));
+}
+
+test('Rust source archive rejects incomplete and oversized streams', async () => {
+  const { readStandardLibrary } = await import('../editor/runtime/rust/sysroot-archive.js');
+  await assert.rejects(readStandardLibrary(new Blob(['truncated']).stream()), /incomplete/);
+  let cancelled = false;
+  const chunk = new Uint8Array(1024 * 1024);
+  const oversized = new ReadableStream({
+    pull(controller) { controller.enqueue(chunk); },
+    cancel() { cancelled = true; },
+  });
+  await assert.rejects(readStandardLibrary(oversized), /exceeds its expected size/);
+  assert.ok(cancelled);
+});
+
 test('concurrent Rust worktrees share code and immutable source bytes, and release them on exit', async t => {
-  const { unpackStandardLibrary } = await import('../editor/runtime/rust/standard-library.js');
-  const stdlib = unpackStandardLibrary(bytes.encode(JSON.stringify({
-    info: {}, source: { 'fixture.rs': "pub const ICON: char = '★';", 'other.rs': '//' },
-  })));
-  const source = stdlib.files.get(SYSROOT + '/fixture.rs');
-  assert.equal(new TextDecoder().decode(source), "pub const ICON: char = '★';");
+  const stdlib = await loadBundledLibrary();
+  const source = stdlib.files.get(SYSROOT + '/core/src/lib.rs');
+  assert.match(new TextDecoder().decode(source), /pub mod fmt/);
   assert.ok(source.buffer instanceof SharedArrayBuffer);
-  assert.equal(source.buffer, stdlib.files.get(SYSROOT + '/other.rs').buffer);
+  assert.equal(source.buffer, stdlib.files.get(SYSROOT + '/alloc/src/lib.rs').buffer);
 
   let loads = 0;
   const messages = [];
@@ -337,12 +355,11 @@ test('the shipped rust-analyzer accepts project changes during its initialize ha
   const { WorkerHost } = await import('./fixtures/zed-worker-host.mjs');
   const { readFile } = await import('node:fs/promises');
   const { gunzipSync } = await import('node:zlib');
-  const { unpackStandardLibrary } = await import('../editor/runtime/rust/standard-library.js');
   const runtime = new URL('../editor/runtime/rust/', import.meta.url);
   const unpack = async name => gunzipSync(await readFile(new URL(name, runtime)));
   const [wasmModule, stdlib] = await Promise.all([
     unpack('rust-analyzer.wasm.gz').then(data => WebAssembly.compile(data)),
-    unpack('sysroot.json.gz').then(unpackStandardLibrary),
+    loadBundledLibrary(),
   ]);
   const worker = new WorkerHost(new URL('worker.js', runtime));
   t.after(() => worker.terminate());

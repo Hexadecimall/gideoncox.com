@@ -5,7 +5,8 @@ workspace. It uses the workspace's virtual files, a source snapshot of Rust's
 standard libraries for `wasm32-wasip1`, and target metadata from Rust 1.98.1.
 The first server start caches both compressed assets by version. Concurrent
 worktrees share the compiled rust-analyzer module and read-only standard-library
-sources. Each worktree has its own server memory, project files and diagnostics.
+sources. The loader decompresses the source archive directly into shared memory.
+Each worktree has its own server memory, project files and diagnostics.
 If the browser cannot reserve the full address space, Cargo, rustc and
 rust-analyzer retry with a smaller maximum while keeping their initial memory.
 

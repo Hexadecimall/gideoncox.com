@@ -1,5 +1,5 @@
 import { versionedAssetResponse } from '/assets/js/zed/wasm-cache.js?v=5';
-import { LIBRARY_VERSION, unpackStandardLibrary } from './standard-library.js';
+import { ARCHIVE_VERSION, readStandardLibrary } from './sysroot-archive.js';
 
 const CACHE = 'zed-rust-language-server-v1';
 const analyzer = 'b47ca9acc723f7ab2acbea4a25b662afaf0827e915f0ef1b32530fb66aec23c3';
@@ -22,8 +22,7 @@ self.onmessage = async () => {
     const wasmModule = await load('rust-analyzer.wasm', analyzer, body => WebAssembly.compileStreaming(
       new Response(body, { headers: { 'Content-Type': 'application/wasm' } }),
     ));
-    const stdlib = await load('sysroot.json', LIBRARY_VERSION, async body =>
-      unpackStandardLibrary(await new Response(body).arrayBuffer()));
+    const stdlib = await load('sysroot.tar', ARCHIVE_VERSION, readStandardLibrary);
     self.postMessage({ wasmModule, stdlib });
   } catch (error) {
     self.postMessage({ error: error.message || String(error) });
