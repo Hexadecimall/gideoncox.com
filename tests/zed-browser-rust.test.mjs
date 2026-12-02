@@ -381,3 +381,62 @@ test('the shipped rust-analyzer accepts project changes during its initialize ha
     worker.postMessage({ type: 'start', root, files: [...fileMap({ 'first.rs': 'fn first() {}' })], wasmModule, stdlib });
   });
 });
+
+test('concurrent Rust diagnostics and navigation resolve the edited buffer after startup', { timeout: 20000 }, async t => {
+  const { WorkerHost } = await import('./fixtures/zed-worker-host.mjs');
+  const { readFile } = await import('node:fs/promises');
+  const { gunzipSync } = await import('node:zlib');
+  const runtime = new URL('../editor/runtime/rust/', import.meta.url);
+  const [wasmModule, stdlib] = await Promise.all([
+    readFile(new URL('rust-analyzer.wasm.gz', runtime)).then(data => WebAssembly.compile(gunzipSync(data))),
+    loadBundledLibrary(),
+  ]);
+  const worker = new WorkerHost(new URL('worker.js', runtime));
+  t.after(() => worker.terminate());
+  const manifest = '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"';
+  const initial = 'fn main() { let _ = std::mem::size_of::<u32>(); }';
+  const edited = 'fn main() { let _ = std::cmp::min(2, 3); }';
+  const uri = 'file://' + root + '/src/main.rs';
+  const document = { uri };
+  const send = message => worker.postMessage({ type: 'lsp', message: { jsonrpc: '2.0', ...message } });
+  await new Promise((resolve, reject) => {
+    let queried = false;
+    let foundDefinition = false;
+    let receivedDiagnostics = false;
+    worker.onerror = reject;
+    worker.onmessage = ({ data }) => {
+      const m = data.message;
+      if (data.type === 'failed') return reject(new Error(m));
+      if (data.type === 'ready') {
+        send({ id: 1, method: 'initialize', params: { processId: null, rootUri: 'file://' + root,
+          capabilities: { experimental: { serverStatusNotification: true } } } });
+      } else if (m?.id === 1 && m.result?.capabilities) {
+        send({ method: 'initialized', params: {} });
+        send({ method: 'textDocument/didOpen', params: { textDocument: { uri, version: 1, languageId: 'rust', text: initial } } });
+      } else if (m?.method === 'experimental/serverStatus' && m.params.quiescent && !queried) {
+        queried = true;
+        send({ method: 'textDocument/didChange', params: { textDocument: { uri, version: 2 }, contentChanges: [{ text: edited }] } });
+        const position = { line: 0, character: edited.indexOf('min') + 1 };
+        send({ id: 2, method: 'textDocument/diagnostic', params: { textDocument: document } });
+        send({ id: 3, method: 'textDocument/documentHighlight', params: { textDocument: document, position } });
+        send({ id: 4, method: 'textDocument/definition', params: { textDocument: document, position } });
+      } else if (m?.method && m.id !== undefined) {
+        send({ id: m.id, result: null });
+      } else if (m?.id === 2 || m?.id === 4) {
+        if (m.error) return reject(new Error(m.error.message));
+        if (m.id === 4) {
+          const locations = Array.isArray(m.result) ? m.result : [m.result];
+          if (!locations.some(l => (l?.targetUri ?? l?.uri)?.endsWith('/core/src/cmp.rs'))) {
+            return reject(new Error('Go to Definition missed the edited call: ' + JSON.stringify(m.result)));
+          }
+          foundDefinition = true;
+        } else {
+          if (m.result?.kind !== 'full') return reject(new Error('Missing Rust diagnostic report.'));
+          receivedDiagnostics = true;
+        }
+        if (foundDefinition && receivedDiagnostics) resolve();
+      }
+    };
+    worker.postMessage({ type: 'start', root, files: [...fileMap({ 'Cargo.toml': manifest, 'src/main.rs': initial })], wasmModule, stdlib });
+  });
+});
