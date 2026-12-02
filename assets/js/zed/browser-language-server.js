@@ -177,12 +177,20 @@ class BrowserLspProcess {
     this.writeQueue = Promise.resolve();
   }
 
+  launchWorker(startMessage) {
+    const worker = this.makeWorker();
+    this.worker = worker;
+    this.bindWorker(worker);
+    worker.postMessage(startMessage);
+  }
+
   bindWorker(worker) {
     const { command } = this;
     worker.addEventListener('message', async ({ data }) => {
-      if (this.exitCode !== null) return;
+      if (this.exitCode !== null || worker !== this.worker) return;
       try {
         if (data.type === 'ready') {
+          this.retryStartMessage = null;
           clearTimeout(this.startTimer);
           this.finishStarting(true);
         } else if (data.type === 'failed') {
@@ -195,7 +203,7 @@ class BrowserLspProcess {
             catch (error) {
               message = { jsonrpc: '2.0', id: message.id, error: { code: -32603, message: error.message } };
             }
-            if (this.exitCode !== null) return;
+            if (this.exitCode !== null || worker !== this.worker) return;
           }
           const frame = lspFrame(message);
           this.outputLength += frame.byteLength;
@@ -207,9 +215,22 @@ class BrowserLspProcess {
     });
     worker.addEventListener('error', event => {
       event.preventDefault();
+      if (this.exitCode !== null || worker !== this.worker) return;
+      // Browsers can report a module-worker startup failure without an error message.
+      // Retry once, before any queued LSP input has been sent.
+      if (!event.message && this.retryStartMessage) {
+        const startMessage = this.retryStartMessage;
+        this.retryStartMessage = null;
+        worker.terminate();
+        try { this.launchWorker(startMessage); }
+        catch (error) { this.close(1, error.message); }
+        return;
+      }
       this.close(1, event.message || `${command} worker failed.`);
     });
-    worker.addEventListener('messageerror', () => this.close(1, `${command} sent an invalid message.`));
+    worker.addEventListener('messageerror', () => {
+      if (worker === this.worker) this.close(1, `${command} sent an invalid message.`);
+    });
   }
 
   start(prepareRuntime) {
@@ -228,10 +249,8 @@ class BrowserLspProcess {
       prepareRuntime?.(),
     ]);
     if (this.exitCode !== null) return;
-    const worker = this.makeWorker();
-    this.worker = worker;
-    this.bindWorker(worker);
-    worker.postMessage({ type: 'start', root: this.root, files, ...runtime });
+    this.retryStartMessage = { type: 'start', root: this.root, files, ...runtime };
+    this.launchWorker(this.retryStartMessage);
     this.onProjectSnapshot?.(files);
   }
 
@@ -311,6 +330,7 @@ class BrowserLspProcess {
   close(code = 0, reason = '') {
     if (this.exitCode !== null) return;
     clearTimeout(this.startTimer);
+    this.retryStartMessage = null;
     this.exitCode = code;
     this.failure = reason;
     this.error = encoder.encode(reason);

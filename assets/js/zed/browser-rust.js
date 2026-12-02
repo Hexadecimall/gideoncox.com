@@ -1,4 +1,4 @@
-import { BrowserLanguageServer } from './browser-language-server.js?v=generated-source-1';
+import { BrowserLanguageServer } from './browser-language-server.js?v=lsp-start-retry-1';
 
 import { sourceLocations } from '../../../editor/runtime/rust/source-locations.js';
 import { SYSROOT } from '../../../editor/runtime/rust/standard-library.js';

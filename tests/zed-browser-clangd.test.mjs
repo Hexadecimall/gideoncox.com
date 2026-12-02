@@ -414,3 +414,72 @@ test('WebKit starts isolated language workers in sequence and reports a failed s
   started[1].dispatchEvent(new MessageEvent('message', { data: { type: 'ready' } }));
   await secondWrite;
 });
+
+test('a replacement worker receives the original project and pending initialize request', async t => {
+  const starts = [];
+  const workers = [];
+  const writes = [];
+  let reads = 0;
+  let compilations = 0;
+  const zed = {
+    async list_browser_paths() { return JSON.stringify([{ path: '/home/web/main.cpp' }]); },
+    async read_browser_file() { reads++; return Uint8Array.of(10); },
+  };
+  const clangd = new BrowserClangd(zed, () => {
+    const worker = new EventTarget();
+    workers.push(worker);
+    worker.terminate = () => { worker.stopped = true; };
+    worker.postMessage = message => {
+      if (message.type !== 'start') {
+        writes.push({ worker, message });
+        return;
+      }
+      starts.push(message);
+      queueMicrotask(() => {
+        if (workers.length === 1) {
+          worker.dispatchEvent(new Event('error'));
+          worker.dispatchEvent(new Event('messageerror'));
+        } else {
+          worker.dispatchEvent(new MessageEvent('message', { data: { type: 'ready' } }));
+        }
+      });
+    };
+    return worker;
+  }, () => { compilations++; return compileTestModule(); });
+  globalThis.crossOriginIsolated = true;
+  t.after(() => { clangd.close(); delete globalThis.crossOriginIsolated; });
+  const { id } = await clangd.processOpen({ command: 'clangd', cwd: '/home/web' });
+  await clangd.processWrite(id, lspFrame({ jsonrpc: '2.0', id: 17, method: 'initialize', params: {} }));
+  assert.equal(reads, 1);
+  assert.equal(compilations, 1);
+  assert.equal(starts.length, 2);
+  assert.equal(starts[1], starts[0]);
+  assert.equal(workers[0].stopped, true);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].worker, workers[1]);
+  assert.equal(writes[0].message.message.id, 17);
+
+  workers[1].dispatchEvent(new Event('error'));
+  const result = await clangd.processRead(id);
+  assert.equal(result.exitCode, 1);
+  assert.match(new TextDecoder().decode(result.stderr), /clangd worker failed/);
+  assert.equal(workers.length, 2);
+});
+
+test('repeated opaque worker startup errors end the process after one retry', async t => {
+  let attempts = 0;
+  const clangd = new BrowserClangd({ list_browser_paths: async () => '[]' }, () => {
+    attempts++;
+    const worker = new EventTarget();
+    worker.terminate = () => {};
+    worker.postMessage = () => queueMicrotask(() => worker.dispatchEvent(new Event('error')));
+    return worker;
+  }, compileTestModule);
+  globalThis.crossOriginIsolated = true;
+  t.after(() => { clangd.close(); delete globalThis.crossOriginIsolated; });
+  const { id } = await clangd.processOpen({ command: 'clangd', cwd: '/home/web' });
+  const result = await clangd.processRead(id);
+  assert.equal(result.exitCode, 1);
+  assert.match(new TextDecoder().decode(result.stderr), /clangd worker failed/);
+  assert.equal(attempts, 2);
+});

@@ -1,6 +1,6 @@
 import { ClangHeaders } from './clang-headers.js';
 import { CLANGD_VERSION } from '../../../editor/runtime/clangd/sdk-paths.js';
-import { BrowserLanguageServer } from './browser-language-server.js?v=generated-source-1';
+import { BrowserLanguageServer } from './browser-language-server.js?v=lsp-start-retry-1';
 import { versionedAssetResponse } from './wasm-cache.js?v=5';
 import { BUILD_CONFIG } from '../../../editor/runtime/compiler/build-settings.js?v=2';
 
