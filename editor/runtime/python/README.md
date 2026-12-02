@@ -20,10 +20,16 @@ Browser cross-origin isolation enables blocking terminal input in the worker.
 ## Formatting
 
 Zed's **editor: format** command formats the current Python buffer with Ruff.
-The formatter loads in a browser worker on first use and uses the editor's
-indentation settings. Set Python's `format_on_save` to `"on"` in Zed settings
-to format at save time. Ruff project configuration and import organization
-are separate from this formatting path.
+Set Python's `format_on_save` to `"on"` in Zed settings to format on save.
+Both actions use the nearest `.ruff.toml`, `ruff.toml`, or `pyproject.toml`
+with a `[tool.ruff]` section. An explicit `extend` can reference another file
+inside the opened project. Saved changes take effect on the next format.
+
+Project styles control line length, indentation, quotes, line endings and
+docstring formatting. With no project configuration, the editor supplies
+indentation. The formatter loads on first use and caches its versioned runtime
+for offline editing. File exclusions, per-file target versions, Python stub
+layout and import organization remain outside the browser formatter.
 
 The formatter comes from [Ruff 0.17.6](https://github.com/astral-sh/ruff/tree/0.17.6/crates/ruff_wasm)
 and the corresponding [WebAssembly package](https://www.npmjs.com/package/@astral-sh/ruff-wasm-web/v/0.17.6).

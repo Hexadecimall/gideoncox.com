@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { BrowserPython } from '../assets/js/zed/browser-python.js';
-import { LspFrames, lspFrame } from '../assets/js/zed/lsp-stream.js';
+import { applyDocumentChanges, documentReplacement, LspFrames, lspFrame } from '../assets/js/zed/lsp-stream.js';
 import { WorkerHost } from './fixtures/zed-worker-host.mjs';
 import { initSync, PositionEncoding, Workspace } from '../assets/vendor/ruff/ruff_wasm.js';
 
@@ -29,7 +29,12 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
     [helper, 'def calculate(n: int) -> int:\n    return n + 1\n'],
   ]);
   const fs = {
-    list_browser_paths: async () => JSON.stringify([...contents.keys()].map(path => ({ path, isDirectory: false }))),
+    terminal_project_fs: async (_, operation, args) => {
+      const [path] = JSON.parse(args);
+      if (operation === 'list') return JSON.stringify([...contents.keys()].flatMap(file => [file, 'f']));
+      assert.equal(operation, 'metadata');
+      return JSON.stringify(contents.has(path) ? ['f', encode.encode(contents.get(path)).length] : []);
+    },
     read_browser_file: async path => encode.encode(contents.get(path)),
   };
   const vendor = new URL('../assets/vendor/pyright/', import.meta.url);
@@ -156,6 +161,11 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
       range: { start: { line: 0, character: 0 }, end: { line: 1, character: 18 } },
       newText: 'message = "hi 🐍"\nprint(message)\n',
     }]);
+    contents.set(root + '/ruff.toml', '[format]\nquote-style = "single"');
+    await send({ id: 14, method: 'textDocument/formatting', params: {
+      textDocument: { uri }, options: { tabSize: 4, insertSpaces: true },
+    } });
+    assert.equal((await reply(14))[0].newText, "message = 'hi 🐍'\nprint(message)\n");
     const stdlibUri = 'file://' + root + '/library.py';
     await send({ method: 'textDocument/didOpen', params: {
       textDocument: { uri: stdlibUri, languageId: 'python', version: 1, text: 'from json import dumps\ndumps(3)\n' },
@@ -212,4 +222,17 @@ test('browser Pyright resolves project imports and returns core LSP results', { 
   } finally {
     await python.processClose(id);
   }
+});
+
+test('formatting preserves the unchanged lines around a Python edit', () => {
+  for (const [before, after] of [
+    ['# header\na=1\n# trailer', '# header\na = 1\n# trailer'],
+    ['a\r\nb', 'a\nb\n'], ['a\nb\n', 'a\n'], ['a\n', 'a\nb\n'],
+    ['old 🐍', 'new 🐍'], ['', 'a\n'], ['a\n', ''], ['x', 'x\n'],
+  ]) {
+    const changes = documentReplacement(before, after);
+    assert.equal(applyDocumentChanges(before, changes.map(edit => ({ ...edit, text: edit.newText }))), after);
+  }
+  const [edit] = documentReplacement('# header\na=1\n# trailer', '# header\na = 1\n# trailer');
+  assert.deepEqual(edit, { range: { start: { line: 1, character: 0 }, end: { line: 2, character: 0 } }, newText: 'a = 1\n' });
 });

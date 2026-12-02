@@ -82,7 +82,20 @@ export function applyDocumentChanges(text, changes) {
 
 export function documentReplacement(text, formatted) {
   if (text === formatted) return [];
-  const lines = text.split('\n');
-  const end = { line: lines.length - 1, character: lines.at(-1).length };
-  return [{ range: { start: { line: 0, character: 0 }, end }, newText: formatted }];
+  // Ruff's language server keeps complete, unchanged lines outside the edit.
+  // Retain line endings so CRLF conversion and the last newline count as edits.
+  const before = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const after = formatted.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  let first = 0;
+  while (first < before.length && before[first] === after[first]) first++;
+  let oldEnd = before.length;
+  let newEnd = after.length;
+  while (oldEnd > first && newEnd > first && before[oldEnd - 1] === after[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+  const end = oldEnd === before.length && oldEnd && !text.endsWith('\n')
+    ? { line: oldEnd - 1, character: before[oldEnd - 1].length }
+    : { line: oldEnd, character: 0 };
+  return [{ range: { start: { line: first, character: 0 }, end }, newText: after.slice(first, newEnd).join('') }];
 }

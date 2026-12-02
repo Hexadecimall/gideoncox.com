@@ -31,4 +31,4 @@ export function formatPython(text, options) {
   });
 }
 
-export { applyDocumentChanges, documentReplacement } from './lsp-stream.js?v=document-edits-1';
+export { applyDocumentChanges, documentReplacement } from './lsp-stream.js?v=ruff-edits-1';

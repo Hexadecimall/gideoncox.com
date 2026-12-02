@@ -10,9 +10,11 @@ const runtimeFiles = [
 
 self.addEventListener('install', () => self.skipWaiting());
 
-function isVersionedPyrightAsset(url) {
+function isVersionedLanguageAsset(url) {
   return (url.pathname === '/assets/vendor/pyright/pyright.worker.js'
-    || url.pathname === '/assets/vendor/pyright/typeshed-stdlib.json') && /^\?v=[\w.-]+$/.test(url.search);
+    || url.pathname === '/assets/vendor/pyright/typeshed-stdlib.json'
+    || url.pathname === '/assets/vendor/ruff/ruff_wasm.js'
+    || url.pathname === '/assets/vendor/ruff/ruff_wasm_bg.wasm') && /^\?v=[\w.-]+$/.test(url.search);
 }
 
 function offlineKey(request, url) {
@@ -24,7 +26,7 @@ function offlineKey(request, url) {
   if ([...url.searchParams.keys()].some(key => key !== 'v')) return;
   const path = url.pathname;
   if (path === '/editor/runtime/compiler/manifest.json' || path === '/editor/runtime/git/manifest.json'
-    || isVersionedPyrightAsset(url) || runtimeFiles.some(pattern => pattern.test(path))) {
+    || isVersionedLanguageAsset(url) || runtimeFiles.some(pattern => pattern.test(path))) {
     return request.url;
   }
 }
@@ -55,7 +57,7 @@ async function editorResponse(event) {
   const url = new URL(request.url);
   const navigating = request.mode === 'navigate';
   const key = offlineKey(request, url);
-  if (key && isVersionedPyrightAsset(url)) {
+  if (key && isVersionedLanguageAsset(url)) {
     const cached = await offlineResponse(key, url, false);
     if (cached) return cached;
   }
