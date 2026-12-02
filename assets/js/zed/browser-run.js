@@ -1,6 +1,6 @@
 import { saveCargoLockfile, saveCargoDependencyEdit } from './cargo-lockfile.js?v=member-selection-1';
 import { createStdin } from '../../../editor/runtime/python/stdin.js';
-import { BUILD_CONFIG, CLANG_TARGETS, parseBuildConfig, clangLibraryPaths } from '../../../editor/runtime/compiler/build-settings.js?v=1';
+import { BUILD_CONFIG, CLANG_TARGETS, parseBuildConfig, clangLibraryPaths, isProjectRelativePath } from '../../../editor/runtime/compiler/build-settings.js?v=1';
 import { MAX_PROJECT, isLanguageProject, projectFiles, readProjectFile } from './browser-language-server.js?v=project-snapshot-2';
 import { joinBytes } from './lsp-stream.js';
 
@@ -9,7 +9,7 @@ const PROGRAMS = new Map([
   ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=linked-wasi-1',
     targets: CLANG_TARGETS }],
   ['browser-zig', { label: 'Zig', worker: '/editor/runtime/compiler/worker.js?v=6', targets: ['wasi'] }],
-  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-query-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test'] }],
+  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-artifacts-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test'] }],
 ]);
 const SESSION_PREFIX = 'browser-run:';
 const MAX_FILE = 2 * 1024 * 1024;
@@ -51,9 +51,48 @@ async function readProject(zed, { cwd: root, script, source, command, target }, 
   return [...inputs, ...files];
 }
 
+async function saveCargoArtifacts(zed, root, { workspace, files }, running, saved) {
+  const safePath = path => isProjectRelativePath(path) && !/[\\\x00-\x1f]/.test(path)
+    && !path.split('/').includes('.git');
+  if (workspace !== '' && !safePath(workspace)) throw new Error('Invalid Cargo workspace.');
+  const workspacePath = workspace ? root + '/' + workspace : root;
+  const directory = workspacePath + '/target';
+  for (const [name, bytes] of files) {
+    if (!safePath(name) || !name.startsWith('wasm32-wasip1/') || !(bytes instanceof Uint8Array)) {
+      throw new Error('Invalid Cargo build artifact.');
+    }
+  }
+
+  const folders = globalThis.zedLocalFolders;
+  const write = async () => {
+    if (!running() || !files.length) return;
+    // A build may finish after the user has moved or removed the workspace.
+    await readProjectFile(zed, workspacePath + '/Cargo.toml');
+    for (const [name, bytes] of files) {
+      if (!running()) return;
+      const path = directory + '/' + name;
+      try {
+        if (folders?.rootFor(root)) {
+          await folders.fs('create_dir', { path: path.slice(0, path.lastIndexOf('/')) });
+          await folders.writeContents(path, bytes);
+        } else if (isLanguageProject(root)) {
+          await zed.write_browser_file(path, bytes);
+        } else {
+          throw new Error('The project folder is no longer connected.');
+        }
+      } catch (error) {
+        throw new Error(`Could not save ${path}: ${error?.message ?? error}`);
+      }
+      saved(path);
+    }
+  };
+  if (globalThis.navigator?.locks) return navigator.locks.request('zed-cargo-build:' + directory, write);
+  await write();
+}
+
 /** Binary terminal transport backed by a sandboxed WASI worker. */
 class BrowserTaskProcess {
-  constructor(worker, label, onArtifact, onBuild, retainWorker, onLockfile, onManifest, exitLabel) {
+  constructor(worker, label, { onArtifact, onBuild, retainWorker, onLockfile, onManifest, onCargoArtifacts, exitLabel }) {
     this.worker = worker;
     this.stdin = createStdin();
     this.decoder = new TextDecoder();
@@ -82,6 +121,11 @@ class BrowserTaskProcess {
       }
       else if (typeof data.code === 'number') {
         const finish = () => this.finish(data.code, data.ranProgram ? 'Exit code' : exitLabel, true);
+        if (data.cargoArtifacts && onCargoArtifacts && data.code === 0) {
+          this.savingProjectFiles = Promise.resolve(this.savingProjectFiles)
+            .then(() => onCargoArtifacts(data.cargoArtifacts))
+            .catch(error => this.fail(error.message));
+        }
         if (this.savingProjectFiles) this.savingProjectFiles.then(finish);
         else finish();
       }
@@ -268,7 +312,7 @@ export class BrowserRunBridge {
       'cargo-locate-project': 'Cargo exit code', 'cargo-pkgid': 'Cargo exit code',
       'cargo-generate-lockfile': 'Cargo exit code', 'cargo-fetch': 'Cargo exit code', 'cargo-update': 'Cargo exit code', 'cargo-add': 'Cargo exit code', 'cargo-remove': 'Cargo exit code',
     }[target] ?? 'Build exit code';
-    const process = new BrowserTaskProcess(worker, program.label, data => {
+    const onArtifact = data => {
       if (target !== 'linux-x86_64' && target !== 'linux-x86_64-static') {
         throw new Error('Unexpected browser build artifact.');
       }
@@ -283,7 +327,17 @@ export class BrowserRunBridge {
       finally { link.remove(); }
       setTimeout(() => URL.revokeObjectURL(url), 30_000);
       process.append(encoder.encode(`Built ${link.download}\r\n`));
-    }, onBuild, retainWorker, saveLock, saveManifest, exitLabel);
+    };
+    const artifactSaved = path => {
+      const directory = (cargoDirectory ?? cwd) + '/';
+      const display = path.startsWith(directory) ? path.slice(directory.length) : path;
+      process.append(encoder.encode(`Built ${display}\r\n`));
+    };
+    const process = new BrowserTaskProcess(worker, program.label, {
+      onArtifact, onBuild, retainWorker, onLockfile: saveLock, onManifest: saveManifest, exitLabel,
+      onCargoArtifacts: target === 'cargo-build' && (artifacts => saveCargoArtifacts(this.zed, root, artifacts,
+        () => process.exitCode === null, artifactSaved)),
+    });
     if (command !== 'browser-python') this.compiling = id;
     this.sessions.set(id, process);
     process.append(encoder.encode(`Starting ${program.label}…\r\n`));

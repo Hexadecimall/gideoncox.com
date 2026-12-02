@@ -168,6 +168,12 @@ Use `cargo tree -e features -i widget` to trace which packages enabled a
 feature on `widget`, or `cargo tree --target all` to include other platforms.
 Use `cargo check --workspace --all-targets` to type-check the workspace, or
 `cargo build -p widget --features tracing` to build one package with a feature enabled.
+Both `cargo build` and **Run and Build → Cargo Build** save workspace binaries
+and libraries under `target/wasm32-wasip1/` in the workspace root.
+The terminal prints the saved paths. For example, a debug binary named `app`
+lands in `target/wasm32-wasip1/debug/app.wasm`. With `cargo build --release`,
+the binary lands in the sibling `release/` directory. Builds in a mounted
+folder write those files back to disk.
 Run `cargo build`, `cargo clippy`, or
 `cargo run -- "two words"` from a package directory or one of its subdirectories.
 Cargo run selects packages, binaries, examples, profiles, and features using Cargo's

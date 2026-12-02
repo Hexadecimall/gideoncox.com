@@ -284,7 +284,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-query-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-artifacts-1');
   const manifest = findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -356,7 +356,7 @@ async function rustBuild(job, settings, output) {
           (await runProgram(binary, name, args, project, output, job.stdin, mounts, env)).code,
       };
     }
-    const { code, binary, executable, testMounts, buildOutput, diagnostics, invocation } =
+    const { code, binary, executable, testMounts, buildOutput, diagnostics, invocation, cargoArtifacts } =
       await buildCargo({ buildOnly, checkOnly, buildArgs: buildOnly ? job.programArgs : undefined, task });
     const { cargoDiagnostics } = await import('./rust-diagnostics.js?v=quickfix-1');
     postMessage({ cargoDiagnostics: await cargoDiagnostics(job.cwd, job.files, diagnostics ?? []) });
@@ -364,6 +364,7 @@ async function rustBuild(job, settings, output) {
     if (invocation) {
       return runProgram(invocation.binary, invocation.name, invocation.args, project, output, job.stdin, invocation.mounts, invocation.env);
     }
+    if (cargoArtifacts) return { code, cargoArtifacts };
     if (code || buildOnly || task) return { code };
     return runProgram(binary, executable, settings.args ?? [], project, output, job.stdin, testMounts);
   }
@@ -393,7 +394,8 @@ self.addEventListener('message', async ({ data: job }) => {
     if (!build) throw new Error('Unsupported browser compiler.');
     const result = await build(job, settings, output);
     output.flush();
-    postMessage(result);
+    const buffers = result.cargoArtifacts?.files.map(([, bytes]) => bytes.buffer);
+    postMessage(result, buffers ? [...new Set(buffers)] : []);
   } catch (error) {
     output.flush();
     postMessage({ error: error.message });

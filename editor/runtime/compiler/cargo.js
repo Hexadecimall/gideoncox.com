@@ -383,6 +383,25 @@ function compilerWorkspace(directory, sysroot) {
   ]));
 }
 
+// Cargo owns artifact names, including custom profiles, examples and test harnesses.
+function workspaceArtifacts(project, cargoMessages, root) {
+  const members = new Set(project.workspace_members);
+  const files = new Map();
+  for (const message of cargoMessages) {
+    if (message.reason !== 'compiler-artifact' || !members.has(message.package_id)) continue;
+    for (const path of message.filenames) {
+      if (!path.startsWith(BUILD + '/' + TARGET + '/') || !/\.(?:wasm|rlib|a)$/.test(path)) continue;
+      const bytes = lookup(root, path)?.data;
+      if (!bytes?.length) throw new Error(`Could not read Cargo artifact ${path}.`);
+      files.set(path.slice(BUILD.length + 1), bytes);
+    }
+  }
+  if (project.workspace_root !== PROJECT && !project.workspace_root.startsWith(PROJECT + '/')) {
+    throw new Error('Cargo workspace is outside the open project.');
+  }
+  return { workspace: project.workspace_root.slice(PROJECT.length + 1), files: [...files] };
+}
+
 export async function checkRustFile(directory, source, output) {
   const compiler = await loadRustToolchain(CLIPPY);
   const root = compilerWorkspace(directory, compiler.sysroot);
@@ -652,6 +671,9 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   const buildOutput = buildScriptOutput(root, cargoMessages);
   buildOutput.registry = analysis.snapshot(cargoMessages, path => lookup(root, path));
   buildOutput.workspace = project.workspace_root;
+  if (buildOnly && !checkOnly) {
+    return { code: 0, diagnostics, buildOutput, cargoArtifacts: workspaceArtifacts(project, cargoMessages, root) };
+  }
   if (clippy || !selected) return { code: 0, diagnostics, buildOutput, invocation };
   const binary = executable?.startsWith(BUILD + '/') && lookup(root, executable)?.data;
   if (!binary?.length) throw new Error('Cargo produced no WebAssembly executable.');

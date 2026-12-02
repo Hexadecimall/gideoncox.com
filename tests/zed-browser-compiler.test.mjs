@@ -139,6 +139,7 @@ async function run({ command = 'browser-cc', target = 'wasi', script, files, pro
   let artifactOutput;
   let buildOutput;
   let cargoDiagnostics;
+  let cargoArtifacts;
   let lockfile;
   let manifestEdit;
   const result = new Promise((resolve, reject) => {
@@ -152,10 +153,11 @@ async function run({ command = 'browser-cc', target = 'wasi', script, files, pro
       if (message.cargoLockfile) lockfile = message.cargoLockfile;
       if (message.buildOutput) buildOutput = message.buildOutput;
       if (message.cargoDiagnostics) cargoDiagnostics = message.cargoDiagnostics;
+      if (message.cargoArtifacts) cargoArtifacts = message.cargoArtifacts;
       if (message.error) reject(new Error(message.error + '\n' + output));
       if (message.code !== undefined) {
         resolve({ code: message.code, ranProgram: message.ranProgram, output: output + stdout.decode(),
-          artifact, artifactOutput, fetched, buildOutput, cargoDiagnostics, lockfile, manifestEdit });
+          artifact, artifactOutput, fetched, buildOutput, cargoDiagnostics, cargoArtifacts, lockfile, manifestEdit });
       }
     };
   });
@@ -447,12 +449,16 @@ test('Cargo Build compiles a library workspace from its manifest without running
   const build = await run({ command: 'browser-rust', target: 'cargo-build', script: 'Cargo.toml', files });
   assert.equal(build.code, 0, build.output);
   assert.ok(build.buildOutput.manifests.includes('math/Cargo.toml'));
+  assert.equal(build.cargoArtifacts.workspace, '');
+  const library = new Map(build.cargoArtifacts.files).get('wasm32-wasip1/debug/libmath.rlib');
+  assert.equal(new TextDecoder().decode(library.subarray(0, 8)), '!<arch>\n');
   assert.ok(!build.ranProgram);
   assert.equal(build.lockfile.path, 'Cargo.lock');
   assert.match(new TextDecoder().decode(build.lockfile.bytes), /name = "math"/);
   const invalid = await run({ command: 'browser-rust', target: 'cargo-build', script: 'math/src/lib.rs',
     files: { ...files, 'math/src/lib.rs': 'pub fn double(x: i32) -> i32 { missing(x) }' } });
   assert.notEqual(invalid.code, 0);
+  assert.equal(invalid.cargoArtifacts, undefined);
   assert.match(invalid.output, /cannot find function/);
   assert.equal(invalid.lockfile.path, 'Cargo.lock');
   const again = await run({ command: 'browser-rust', target: 'cargo-build', script: 'math/src/lib.rs',

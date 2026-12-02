@@ -258,6 +258,44 @@ test('a saved Rust file waits for the foreground compiler and uses the latest sa
   assert.deepEqual(await lintResult.promise, { root: cwd, result: diagnostics });
 });
 
+test('Cargo Build reports a storage failure before completing the terminal task', async t => {
+  const isolation = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
+  Object.defineProperty(globalThis, 'crossOriginIsolated', { configurable: true, value: true });
+  t.after(() => {
+    if (isolation) Object.defineProperty(globalThis, 'crossOriginIsolated', isolation);
+    else delete globalThis.crossOriginIsolated;
+  });
+  const root = '/home/web/project';
+  const worker = new EventTarget();
+  worker.terminate = () => {};
+  const posted = new Promise(resolve => { worker.postMessage = resolve; });
+  const written = [];
+  const editor = {
+    list_browser_paths: async () => '[]',
+    read_browser_file: async () => encode('[workspace]'),
+    async write_browser_file(path) { written.push(path); throw new Error('storage full'); },
+  };
+  const bridge = new BrowserRunBridge(editor, () => worker);
+  const id = await bridge.openCargo({ root, cwd: root, script: root + '/Cargo.toml', action: 'build', programArgs: [] });
+  await posted;
+  const name = 'wasm32-wasip1/debug/app.wasm';
+  worker.dispatchEvent(new MessageEvent('message', { data: {
+    code: 0, cargoArtifacts: { workspace: '', files: [[name, Uint8Array.of(0)]] },
+  } }));
+  let text = '';
+  for (;;) {
+    const result = await bridge.read(id);
+    text += decode(result.data);
+    if (result.ended) {
+      assert.equal(result.exitCode, 1);
+      break;
+    }
+  }
+  assert.deepEqual(written, [root + '/target/' + name]);
+  assert.match(text, /Could not save .*app\.wasm: storage full/);
+  await bridge.close(id);
+});
+
 test('the static Linux task offers the linked ELF under its target-specific filename', async t => {
   const isolation = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
   Object.defineProperty(globalThis, 'crossOriginIsolated', { configurable: true, value: true });
