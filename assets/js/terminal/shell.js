@@ -95,12 +95,12 @@ export class Shell {
     }
     if (command === 'cargo') {
       const [action] = args;
-      if (['new', 'init', 'build', 'check', 'test', 'bench', 'tree', 'info', 'metadata', 'locate-project', 'pkgid', 'fetch', 'update', 'generate-lockfile', 'run', 'clippy'].includes(action)
+      if (['new', 'init', 'build', 'rustc', 'check', 'test', 'bench', 'tree', 'info', 'metadata', 'locate-project', 'pkgid', 'fetch', 'update', 'generate-lockfile', 'run', 'clippy'].includes(action)
         || ((action === 'add' || action === 'remove') && args.length > 1)) {
         return { cargo: { action, programArgs: args.slice(1) } };
       }
       const code = args.length && args[0] !== '--help' ? 2 : 0;
-      return { ...empty(code), out: 'Usage: cargo new [options] path | cargo init [options] [path] | cargo check [options] | cargo build [options] | cargo run [options] [-- args] | cargo test [options] | cargo bench [options] | cargo clippy [options] [-- lint flags] | cargo tree [options] | cargo info [options] spec | cargo metadata [options] | cargo locate-project [options] | cargo pkgid [options] [spec] | cargo fetch [options] | cargo generate-lockfile [options] | cargo update [options] | cargo add [options] crate[@version] | cargo add --path directory | cargo remove [options] crate\n' };
+      return { ...empty(code), out: 'Usage: cargo new [options] path | cargo init [options] [path] | cargo check [options] | cargo build [options] | cargo rustc [options] [-- compiler flags] | cargo run [options] [-- args] | cargo test [options] | cargo bench [options] | cargo clippy [options] [-- lint flags] | cargo tree [options] | cargo info [options] spec | cargo metadata [options] | cargo locate-project [options] | cargo pkgid [options] [spec] | cargo fetch [options] | cargo generate-lockfile [options] | cargo update [options] | cargo add [options] crate[@version] | cargo add --path directory | cargo remove [options] crate\n' };
     }
     if (command !== 'python' && command !== 'python3') return;
     const python = { pythonArgv: [command, ...args] };

@@ -19,11 +19,13 @@ function recordDiagnostic(message, directory, diagnostics) {
   diagnostics.push({ directory, message: { level, code: { code: code?.code }, spans, children, message: text } });
 }
 
-export function collectDiagnostics(stderr, directory, diagnostics) {
+export function collectDiagnostics(stderr, directory, diagnostics, onArtifact) {
   if (!stderr.length) return;
   for (const line of DECODER.decode(Uint8Array.from(stderr)).split('\n')) {
-    if (diagnostics.length >= 400) break;
-    recordDiagnostic(compilerMessage(line), directory, diagnostics);
+    if (diagnostics.length >= 400 && !onArtifact) break;
+    const message = compilerMessage(line);
+    if (message?.$message_type === 'artifact') onArtifact?.(message);
+    else recordDiagnostic(message, directory, diagnostics);
   }
 }
 

@@ -300,7 +300,7 @@ async function zigBuild(job, settings, output) {
 async function rustBuild(job, settings, output) {
   const project = projectDirectory(job.cwd, job.files);
   const source = job.target === 'cargo-info' && !job.script ? undefined : relative(job.cwd, job.script);
-  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=dependency-preview-1');
+  const { checkRustFile, compileCargo, findCargoManifest } = await import('./cargo.js?v=cargo-rustc-1');
   const manifest = source && findCargoManifest(project.dir, source);
   let resolvedLock;
   const onLockfile = (path, bytes) => {
@@ -356,7 +356,7 @@ async function rustBuild(job, settings, output) {
   if (manifest) {
     const checkOnly = job.target === 'cargo-check';
     print(output, `${checkOnly ? 'Checking' : 'Building'} ${manifest} with Cargo`);
-    const buildOnly = checkOnly || job.target === 'cargo-build';
+    const buildOnly = checkOnly || job.target === 'cargo-build' || job.target === 'cargo-rustc';
     const isRun = job.target === 'cargo-run' || (job.target === 'wasi' && job.cargoDirectory);
     let task;
     if (isRun) {
@@ -365,6 +365,8 @@ async function rustBuild(job, settings, output) {
         // Older terminal sessions send only application arguments with the WASI target.
         args: job.target === 'wasi' ? ['--', ...(settings.args ?? [])] : job.programArgs ?? [],
       };
+    } else if (job.target === 'cargo-rustc') {
+      task = { command: 'rustc', args: job.programArgs ?? [] };
     } else if (job.target === 'cargo-test' || job.target === 'cargo-bench') {
       task = {
         command: job.target.slice('cargo-'.length), args: job.programArgs ?? [],
@@ -380,12 +382,18 @@ async function rustBuild(job, settings, output) {
     if (invocation) {
       return runProgram(invocation.binary, invocation.name, invocation.args, project, output, job.stdin, invocation.mounts, invocation.env);
     }
-    if (cargoArtifacts) return { code, cargoArtifacts };
+    if (cargoArtifacts) {
+      if (cargoArtifacts.named) {
+        const originals = new Map(job.files);
+        cargoArtifacts.named = cargoArtifacts.named.map(([path, bytes]) => [path, bytes, originals.get(job.cwd + '/' + path)]);
+      }
+      return { code, cargoArtifacts };
+    }
     if (code || buildOnly || task) return { code };
     return runProgram(binary, executable, benchmark ? [...(settings.args ?? []), '--bench'] : settings.args ?? [],
       project, output, job.stdin, testMounts);
   }
-  if (['cargo-build', 'cargo-check', 'cargo-test', 'cargo-bench', 'cargo-run'].includes(job.target)) throw new Error('No Cargo.toml in this file’s project.');
+  if (['cargo-build', 'cargo-rustc', 'cargo-check', 'cargo-test', 'cargo-bench', 'cargo-run'].includes(job.target)) throw new Error('No Cargo.toml in this file’s project.');
   const { compileRust } = await import('./rustc.js?v=rust-output-1');
   print(output, `Compiling ${source}`);
   const { code, binary, diagnostics } = await compileRust(project.dir, source, output);
@@ -420,7 +428,8 @@ self.addEventListener('message', async ({ data: job }) => {
     if (!build) throw new Error('Unsupported browser compiler.');
     const result = await build(job, settings, output);
     output.flush();
-    const buffers = result.cargoArtifacts?.files.map(([, bytes]) => bytes.buffer);
+    const artifacts = result.cargoArtifacts;
+    const buffers = artifacts && [...artifacts.files, ...(artifacts.named ?? [])].map(([, bytes]) => bytes.buffer);
     postMessage(result, buffers ? [...new Set(buffers)] : []);
   } catch (error) {
     output.flush();

@@ -539,6 +539,42 @@ test('Ark executes a saved WASI command from its working directory without downl
   await assert.rejects(run({ ...options, binary: Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0) }), /WASI command with a _start/);
 });
 
+test('Cargo rustc selects a workspace target and forwards compiler flags only to that target', async () => {
+  const job = { command: 'browser-rust', target: 'cargo-rustc', script: 'Cargo.toml', files: {
+    'Cargo.toml': '[workspace]\nmembers=["app","lib"]\nresolver="2"',
+    'lib/Cargo.toml': '[package]\nname="numbers"\nversion="0.1.0"\nedition="2021"',
+    'lib/src/lib.rs': '#[cfg(browser_flag)] compile_error!("flag leaked to dependency"); pub fn value()->u32{42}',
+    'app/Cargo.toml': '[package]\nname="app"\nversion="0.1.0"\nedition="2021"\n[dependencies]\nnumbers={path="../lib"}',
+    'app/src/main.rs': '#[cfg(not(browser_flag))] compile_error!("flag missing"); fn main(){println!("{}",numbers::value());}',
+  } };
+  const args = ['-p', 'app', '--bin', 'app'];
+  const compiled = await run({ ...job, programArgs: [...args, '--', '--cfg', 'browser_flag', '--emit=asm,llvm-ir,mir=custom.mir'] });
+  assert.equal(compiled.code, 0, compiled.output);
+  const binary = new Map(compiled.cargoArtifacts.files).get('wasm32-wasip1/debug/app.wasm');
+  assert.ok(binary instanceof Uint8Array);
+  assert.equal(compiled.cargoArtifacts.named[0][0], 'custom.mir');
+  assert.match(new TextDecoder().decode(compiled.cargoArtifacts.named[0][1]), /fn main/);
+  for (const ext of ['s', 'll']) {
+    assert.ok(compiled.cargoArtifacts.files.some(([path, bytes]) => path.endsWith('.' + ext) && bytes.length));
+  }
+  const result = await run({ command: 'browser-wasi', target: 'wasi-command', script: 'app.wasm',
+    files: {}, binary, scriptArgument: './app.wasm' });
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /42/);
+  const missing = await run({ ...job, programArgs: args });
+  assert.equal(missing.code, 101, missing.output);
+  assert.match(missing.output, /flag missing/);
+  assert.ok(missing.cargoDiagnostics.some(file => file.path.endsWith('/app/src/main.rs')
+    && file.items.some(item => item.severity === 1 && item.message.includes('flag missing'))));
+  const query = await run({ ...job, programArgs: [...args, '--print', 'cfg'] });
+  assert.equal(query.code, 0, query.output);
+  assert.match(query.output, /target_arch="wasm32"/);
+  const bad = await run({ ...job, target: 'cargo-check', programArgs: ['-p', 'absent'] });
+  assert.equal(bad.code, 101, bad.output);
+  assert.equal(bad.fetched.has('rustc.wasm.gz'), false);
+  assert.equal(bad.fetched.has('rust-sysroot.tar.gz'), false);
+});
+
 test('packaged Cargo queries reproduce the installed WASI compiler output', () => {
   const script = new URL('../packaging/zed/pack-cargo-queries.mjs', import.meta.url);
   const result = spawnSync(process.execPath, [fileURLToPath(script), '--check'], { encoding: 'utf8', timeout: 30000 });

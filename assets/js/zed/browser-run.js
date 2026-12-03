@@ -1,4 +1,4 @@
-import { saveCargoLockfile, saveCargoDependencyEdit } from './cargo-lockfile.js?v=member-selection-1';
+import { saveCargoLockfile, saveCargoDependencyEdit, saveCargoOutputs } from './cargo-lockfile.js?v=cargo-rustc-1';
 import { createStdin } from '../../../editor/runtime/python/stdin.js';
 import { BUILD_CONFIG, CLANG_TARGETS, parseBuildConfig, clangLibraryPaths, isDefaultClangSource, isProjectRelativePath } from '../../../editor/runtime/compiler/build-settings.js?v=clang-build-inputs-1';
 import { MAX_PROJECT, describeProjectFile, isLanguageProject, projectFiles, readProjectFile } from './browser-language-server.js?v=clang-build-inputs-1';
@@ -10,7 +10,7 @@ const PROGRAMS = new Map([
   ['browser-cc', { label: 'Clang', worker: '/editor/runtime/compiler/worker.js?v=clang-build-inputs-1',
     targets: CLANG_TARGETS }],
   ['browser-zig', { label: 'Zig', worker: '/editor/runtime/compiler/worker.js?v=6', targets: ['wasi'] }],
-  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=dependency-preview-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test', 'cargo-bench'] }],
+  ['browser-rust', { label: 'Rust', worker: '/editor/runtime/compiler/worker.js?v=cargo-rustc-1', targets: ['wasi', 'clippy', 'cargo-build', 'cargo-test', 'cargo-bench'] }],
 ]);
 const SESSION_PREFIX = 'browser-run:';
 const MAX_FILE = 2 * 1024 * 1024;
@@ -73,7 +73,7 @@ async function readProject(zed, { cwd: root, script, source, command, target }, 
   return [...inputs, ...files];
 }
 
-async function saveCargoArtifacts(zed, root, { workspace, files }, running, saved) {
+async function saveCargoArtifacts(zed, root, { workspace, files, named = [] }, running, saved) {
   const safePath = path => isProjectRelativePath(path) && !/[\\\x00-\x1f]/.test(path)
     && !path.split('/').includes('.git');
   if (workspace !== '' && !safePath(workspace)) throw new Error('Invalid Cargo workspace.');
@@ -85,11 +85,20 @@ async function saveCargoArtifacts(zed, root, { workspace, files }, running, save
     }
   }
 
+  for (const [path, bytes, original] of named) {
+    if (!safePath(path) || !(bytes instanceof Uint8Array) || (original !== undefined && !(original instanceof Uint8Array))) {
+      throw new Error('Invalid named compiler output.');
+    }
+  }
   const folders = globalThis.zedLocalFolders;
   const write = async () => {
-    if (!running() || !files.length) return;
+    if (!running() || (!files.length && !named.length)) return;
     // A build may finish after the user has moved or removed the workspace.
     await readProjectFile(zed, workspacePath + '/Cargo.toml');
+    if (named.length && running()) {
+      await saveCargoOutputs(zed, root, named, workspacePath + '/Cargo.toml');
+      for (const [path] of named) saved(root + '/' + path);
+    }
     for (const [name, bytes] of files) {
       if (!running()) return;
       const path = directory + '/' + name;
@@ -265,7 +274,7 @@ export class BrowserRunBridge {
   }
 
   async openCargo({ root, cwd, script, action, programArgs, environment }) {
-    const targets = { build: 'cargo-build', check: 'cargo-check', tree: 'cargo-tree', info: 'cargo-info', metadata: 'cargo-metadata', fetch: 'cargo-fetch', update: 'cargo-update',
+    const targets = { build: 'cargo-build', rustc: 'cargo-rustc', check: 'cargo-check', tree: 'cargo-tree', info: 'cargo-info', metadata: 'cargo-metadata', fetch: 'cargo-fetch', update: 'cargo-update',
       'locate-project': 'cargo-locate-project', pkgid: 'cargo-pkgid',
       'generate-lockfile': 'cargo-generate-lockfile', run: 'cargo-run', test: 'cargo-test', bench: 'cargo-bench', clippy: 'clippy', add: 'cargo-add', remove: 'cargo-remove' };
     const source = script === undefined ? undefined : await readProjectFile(this.zed, script);
@@ -378,7 +387,7 @@ export class BrowserRunBridge {
     const process = new BrowserTaskProcess(worker, program.label, {
       onArtifact, onBuild, retainWorker, onLockfile: saveLock, onManifest: saveManifest, exitLabel,
       terminalPython: command === 'browser-python' && Array.isArray(pythonArgv),
-      onCargoArtifacts: target === 'cargo-build' && (artifacts => saveCargoArtifacts(this.zed, root, artifacts,
+      onCargoArtifacts: (target === 'cargo-build' || target === 'cargo-rustc') && (artifacts => saveCargoArtifacts(this.zed, root, artifacts,
         () => process.exitCode === null, artifactSaved)),
     });
     if (compiling) this.compiling = id;

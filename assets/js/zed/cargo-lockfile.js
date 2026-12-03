@@ -20,6 +20,17 @@ export async function saveCargoDependencyEdit(zed, root, manifests, lockfile) {
     return cargoFile(zed, root, update, 'Cargo.toml');
   });
   if (lockfile) files.push(cargoFile(zed, root, lockfile, 'Cargo.lock'));
+  return saveCargoFiles(files);
+}
+
+// Explicit compiler outputs use the snapshot rustc read. A later edit in the
+// project must survive even if a different output has already been written.
+export function saveCargoOutputs(zed, root, outputs, manifest) {
+  return saveCargoFiles(outputs.map(([path, bytes, original]) =>
+    cargoFile(zed, root, { path, bytes, original }, undefined, manifest)));
+}
+
+async function saveCargoFiles(files) {
   const paths = files.map(file => file.path).sort();
   if (new Set(paths).size !== paths.length) throw new Error('Duplicate workspace Cargo file.');
 
@@ -38,9 +49,10 @@ export async function saveCargoDependencyEdit(zed, root, manifests, lockfile) {
         }
       }
     } catch (error) {
-      // The lockfile is written last. Every earlier successful write replaced an existing manifest.
       for (const file of written.reverse()) {
-        if (sameBytes(await file.read(), file.bytes)) await file.write(file.original);
+        if (!sameBytes(await file.read(), file.bytes)) continue;
+        if (file.original === undefined) await file.remove();
+        else await file.write(file.original);
       }
       throw error;
     }
@@ -52,13 +64,14 @@ export async function saveCargoDependencyEdit(zed, root, manifests, lockfile) {
   return acquire(0);
 }
 
-function cargoFile(zed, root, { path, bytes, original }, filename) {
+function cargoFile(zed, root, { path, bytes, original }, filename, workspaceManifest) {
   const parts = typeof path === 'string' ? path.split('/') : [];
-  if (parts.pop() !== filename || parts.some(part =>
+  if (!parts.length || (filename && parts.at(-1) !== filename) || parts.some(part =>
     !part || part === '.' || part === '..' || part === '.git' || /[\\\x00-\x1f]/.test(part))
     || !(bytes instanceof Uint8Array)) throw new Error('Invalid workspace Cargo file.');
+  parts.pop();
   const absolute = `${root}/${path}`;
-  const manifest = [root, ...parts, 'Cargo.toml'].join('/');
+  const manifest = workspaceManifest ?? [root, ...parts, 'Cargo.toml'].join('/');
   const folders = globalThis.zedLocalFolders;
   const mounted = folders?.rootFor(absolute);
   const read = async () => {
@@ -83,5 +96,8 @@ function cargoFile(zed, root, { path, bytes, original }, filename) {
   const write = data => mounted
     ? folders.write(absolute, data, { allowExisting: original !== undefined })
     : zed.write_browser_file(absolute, data);
-  return { path: absolute, bytes, original, read, needsWrite, write };
+  const remove = () => mounted
+    ? folders.fs('remove_file', { path: absolute })
+    : zed.terminal_project_fs(root, 'remove', JSON.stringify([absolute, '0', '0']));
+  return { path: absolute, bytes, original, read, needsWrite, write, remove };
 }

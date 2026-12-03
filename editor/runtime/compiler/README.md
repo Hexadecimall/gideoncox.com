@@ -208,6 +208,13 @@ Use `cargo check --workspace --all-targets` to type-check the workspace, or
 `cargo build -p widget --features tracing` to build one package with a feature enabled.
 Pass `--keep-going` to Cargo Build, Check, or Clippy in the terminal to collect diagnostics
 from independent workspace members after a compilation error.
+Use `cargo rustc --bin app -- --cfg tracing` to pass a flag to the selected
+target. To inspect its compiler output, run
+`cargo rustc --bin app -- --emit=asm,llvm-ir` and open the generated files under
+`target/wasm32-wasip1/debug/deps/`. An explicit output such as
+`--emit=llvm-ir=inspect.ll` uses rustc's working directory. Use
+`cargo rustc --print cfg` to see the target configuration.
+
 Both `cargo build` and **Run and Build → Cargo Build** save workspace binaries
 and libraries under `target/wasm32-wasip1/` in the workspace root.
 The terminal prints the saved paths. For example, a debug binary named `app`

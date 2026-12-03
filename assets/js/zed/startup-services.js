@@ -1,10 +1,10 @@
 import { installFileDialogs } from './dialogs.js?v=device-file-1';
-import { installNativeTerminal } from './native-terminal.js?v=ark-lists-1';
+import { installNativeTerminal } from './native-terminal.js?v=cargo-rustc-1';
 import { installNativeHost } from './native-host.js?v=git-ignore-dirs-1';
 import { BrowserPython } from './browser-python.js?v=pyright-actions-1';
 import { BrowserClangd } from './browser-clangd.js?v=live-flags-1';
 import { BrowserRust } from './browser-rust.js?v=related-1';
-import { BrowserRunBridge } from './browser-run.js?v=clang-build-inputs-1';
+import { BrowserRunBridge } from './browser-run.js?v=cargo-rustc-1';
 import { BrowserGit } from './browser-git.js?v=git-index-batch-1';
 import { openBrowserDatabase } from './browser-database.js?v=history-1';
 

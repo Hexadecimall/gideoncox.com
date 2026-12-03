@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { saveCargoDependencyEdit, saveCargoLockfile, saveCargoManifest } from '../assets/js/zed/cargo-lockfile.js';
+import { saveCargoDependencyEdit, saveCargoLockfile, saveCargoManifest, saveCargoOutputs } from '../assets/js/zed/cargo-lockfile.js';
 import { BrowserRunBridge } from '../assets/js/zed/browser-run.js';
 import { createStdin, makeStdinReader } from '../editor/runtime/python/stdin.js';
 
@@ -446,6 +446,31 @@ test('Clang checks build config and library sizes before copying bytes', async t
     assert.match(text, largeConfig ? /browser-build.json exceeds the 2 MB/ : /Library lib\/big.a exceeds the 16 MB/);
     assert.deepEqual(reads, largeConfig ? [] : [config]);
   }
+});
+
+test('named compiler outputs preserve concurrent edits and roll back new files on failure', async () => {
+  const root = '/home/web/project', manifest = root + '/Cargo.toml';
+  const files = new Map([[manifest, encode('[package]')], [root + '/view.ll', encode('edited')]]);
+  const zed = {
+    list_browser_paths: async () => JSON.stringify([...files.keys()].map(path => ({ path }))),
+    read_browser_file: async path => files.get(path),
+    write_browser_file: async (path, bytes) => {
+      if (path.endsWith('/view.ll')) throw new Error('write failed');
+      files.set(path, bytes);
+    },
+    terminal_project_fs: async (project, op, args) => {
+      assert.equal(project, root);
+      assert.equal(op, 'remove');
+      files.delete(JSON.parse(args)[0]);
+    },
+  };
+  const outputs = [['new.s', encode('asm')], ['view.ll', encode('IR'), encode('old')]];
+  await assert.rejects(saveCargoOutputs(zed, root, outputs, manifest), /changed during the build/);
+  assert.equal(files.has(root + '/new.s'), false);
+  files.set(root + '/view.ll', encode('old'));
+  await assert.rejects(saveCargoOutputs(zed, root, outputs, manifest), /write failed/);
+  assert.equal(files.has(root + '/new.s'), false);
+  assert.equal(decode(files.get(root + '/view.ll')), 'old');
 });
 
 test('workspace dependency edits preserve concurrent changes and roll back a failed save', async () => {

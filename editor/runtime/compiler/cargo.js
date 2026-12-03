@@ -1,10 +1,10 @@
 import { Directory, OpenDirectory, PreopenDirectory, wasi } from '../rust/wasi/index.js';
 import { mountArchive, writeFile } from '../terminal-wasi.js?v=archive-mount-1';
 import { loadArchive, loadBytes, loadModule } from './assets.js?v=libtest-1';
-import { collectDiagnostics, rustTerminalOutput } from './rust-output.js';
+import { collectDiagnostics, rustTerminalOutput } from './rust-output.js?v=cargo-rustc-1';
 import { MAX_TOOL_BYTES } from './cargo-imports.js?v=registry-1';
 import { CargoRegistry, offlineCargoRegistry } from './cargo-registry.js?v=offline-1';
-import { cargoNetworkOptions } from './cargo-dependencies.js?v=dependency-preview-1';
+import { cargoNetworkOptions, resolveCargoPath } from './cargo-dependencies.js?v=dependency-preview-1';
 import { loadRustToolchain, RUST_ENV, runRustTool } from './rustc.js?v=registry-mount-1';
 
 import { compilerManifest } from './manifest.js';
@@ -285,10 +285,22 @@ function packageTarget(metadata, manifest, source, { check = false } = {}) {
     : 'Open an executable example or add a binary target to this Cargo project.');
 }
 
-function messages(bytes) {
+function messages(bytes, compilerOutput) {
   const result = [];
-  for (const line of DECODER.decode(bytes).split('\n')) {
-    if (line[0] === '{') result.push(JSON.parse(line));
+  for (const line of DECODER.decode(bytes).split(/(?<=\n)/)) {
+    if (line.startsWith('{')) {
+      try {
+        const item = JSON.parse(line);
+        if (!compilerOutput || item.reason) {
+          result.push(item);
+          continue;
+        }
+      } catch (error) {
+        if (!compilerOutput) throw error;
+      }
+    }
+    // A compiler query can print ordinary text or JSON alongside Cargo messages.
+    if (compilerOutput && line) compilerOutput.write(ENCODER.encode(line));
   }
   return result;
 }
@@ -339,9 +351,29 @@ function compilerWorkspace(directory, sysroot) {
 }
 
 // Cargo owns artifact names, including custom profiles, examples and test harnesses.
-function workspaceArtifacts(project, cargoMessages, root) {
+function compilerEmits(task) {
+  const kinds = new Map();
+  if (task?.command !== 'rustc') return kinds;
+  const separator = task.args.indexOf('--');
+  if (separator < 0) return kinds;
+  for (let i = separator + 1; i < task.args.length; i++) {
+    const arg = task.args[i];
+    let value;
+    if (arg === '--emit') value = task.args[++i];
+    else if (arg.startsWith('--emit=')) value = arg.slice('--emit='.length);
+    if (!value) continue;
+    for (const spec of value.split(',')) {
+      const equal = spec.indexOf('=');
+      if (equal < 0) kinds.set(spec, undefined);
+      else kinds.set(spec.slice(0, equal), spec.slice(equal + 1));
+    }
+  }
+  return kinds;
+}
+
+function workspaceArtifacts(project, cargoMessages, root, emittedFiles) {
   const members = new Set(project.workspace_members);
-  const files = new Map();
+  const files = new Map(emittedFiles);
   for (const message of cargoMessages) {
     if (message.reason !== 'compiler-artifact' || !members.has(message.package_id)) continue;
     for (const path of message.filenames) {
@@ -383,24 +415,18 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     return { code: 0 };
   }
   const options = terminalClippy?.options ?? (task?.command === 'test' ? testArguments(task.args) : task?.args ?? buildArguments(buildArgs));
-  const loadCompiler = () => loadRustToolchain(clippy ? CLIPPY : undefined);
-  // Let Cargo resolve run targets and enforce the lockfile before loading rustc.
-  const needsBuild = task?.command !== 'run' && !dependencyEdit && !treeArgs && !registryCommand
-    && options[0] !== '--help' && options[0] !== '-h';
-  const [cargoModule, preloaded] = await Promise.all([
-    loadModule('cargo.wasm.gz'), needsBuild ? loadCompiler() : undefined,
-  ]);
-  const root = compilerWorkspace(directory, preloaded?.sysroot);
+  const cargoModule = await loadModule('cargo.wasm.gz');
+  const root = compilerWorkspace(directory);
   let deferredCompiler;
   function compilerForSpawn() {
-    if (preloaded) return preloaded;
-    return deferredCompiler ??= loadCompiler().then(compiler => {
+    return deferredCompiler ??= loadRustToolchain(clippy ? CLIPPY : undefined).then(compiler => {
       root.contents.set('sysroot', compiler.sysroot.dir);
       return compiler;
     });
   }
   // Cargo resolves executable paths in its filesystem before calling the worker's spawn hook.
-  if (task) writeFile(root, WASI_RUNNER, [], true);
+  const usesRunner = task?.command === 'run' || Boolean(task?.execute);
+  if (usesRunner) writeFile(root, WASI_RUNNER, [], true);
   writeFile(root, CARGO, [], true);
   writeFile(root, RUSTC, [], true);
   // Cargo emits package IDs and target paths directly from its filesystem.
@@ -433,6 +459,25 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   });
 
   let invocation;
+  let printed;
+  const emittedFiles = new Map();
+  const emitKinds = compilerEmits(task);
+  const namedFiles = new Map();
+  const printRequest = task?.command === 'rustc' && rustcOption(task.args, '--print');
+  function collectArtifact({ artifact, emit }, directory) {
+    if (!emitKinds.has(emit)) return;
+    if (artifact.startsWith(BUILD + '/' + TARGET + '/')) {
+      const bytes = lookup(root, artifact)?.data;
+      if (bytes) emittedFiles.set(artifact.slice(BUILD.length + 1), bytes);
+      return;
+    }
+    const requested = emitKinds.get(emit);
+    if (!requested || requested === '-') return;
+    const destination = resolveCargoPath(requested, PROJECT, directory);
+    if (resolveCargoPath(artifact, PROJECT, directory) !== destination) return;
+    const bytes = lookup(root, destination)?.data;
+    if (bytes) namedFiles.set(destination.slice(PROJECT.length + 1), bytes);
+  }
   let queryTable;
   async function compilerReply(request) {
     // Release packaging records these replies from the same WASI driver. Custom
@@ -465,8 +510,16 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     }
     analysis.record(request);
     const result = await runCompiler(compiler.wasmModule, root, { ...request, env: [...inherited, ...request.env] }, loadHostLibraries, command);
+    // Cargo's WASI exec-replacement path captures the compiler's stdio.
+    // Keep the selected query result in case Cargo returns without relaying it.
+    if (printRequest && !query && rustcOption(request.args, '--print') === printRequest) {
+      printed = result;
+    }
     const directory = request.cwd || PROJECT;
-    if (directory === PROJECT || directory.startsWith(PROJECT + '/')) collectDiagnostics(result.stderr, directory, diagnostics);
+    if (directory === PROJECT || directory.startsWith(PROJECT + '/')) {
+      const primary = emitKinds.size && request.env.some(entry => entry.startsWith('CARGO_PRIMARY_PACKAGE='));
+      collectDiagnostics(result.stderr, directory, diagnostics, primary ? item => collectArtifact(item, directory) : undefined);
+    }
     if (query && result.code === 0 && recordCompilerQuery) {
       recordCompilerQuery({
         args: request.args, env: request.env,
@@ -506,7 +559,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     const code = await runRustTool({
       wasmModule: cargoModule, args: [CARGO, '-Zunstable-options', '-C', cwd, subcommand,
         ...(path && subcommand !== 'info' ? ['--manifest-path', path] : []), ...args],
-      env: [...CARGO_ENV, ...inherited, ...(task ? [`CARGO_TARGET_WASM32_WASIP1_RUNNER=${WASI_RUNNER}`] : []),
+      env: [...CARGO_ENV, ...inherited, ...(usesRunner ? [`CARGO_TARGET_WASM32_WASIP1_RUNNER=${WASI_RUNNER}`] : []),
         ...(offline ? ['ZED_CARGO_OFFLINE_REGISTRY=/browser-registry'] : [])],
       directories: mounts(),
       stdout: writeStdout ?? stdout.write,
@@ -517,7 +570,7 @@ export async function compileCargo(directory, manifest, source, output, { clippy
           if (request.kind === 'registry-chunk') return registry.chunk(request);
           if (request.program === RUSTC) return await compilerReply(request);
           request.env = [...inherited, ...request.env];
-          if (task && request.program === WASI_RUNNER) {
+          if (usesRunner && request.program === WASI_RUNNER) {
             const [program, ...args] = request.args;
             // Cargo run may spell its artifact relative to the WASI process root.
             const binaryPath = program?.startsWith('build/') ? '/' + program : program;
@@ -625,8 +678,12 @@ export async function compileCargo(directory, manifest, source, output, { clippy
     '--target-dir', BUILD, '--message-format=json-render-diagnostics', '-j1',
     ...options,
   ]);
+  if (printed && !build.stdout.length) {
+    output.write(Uint8Array.from(printed.stdout));
+    output.write(Uint8Array.from(printed.stderr));
+  }
   let executable;
-  const cargoMessages = messages(build.stdout);
+  const cargoMessages = messages(build.stdout, task?.command === 'rustc' ? output : undefined);
   if (task?.command === 'run' && build.stdout.length && !cargoMessages.length) output.write(build.stdout);
   for (const message of cargoMessages) {
     if (message.reason === 'compiler-message' && message.message.rendered) {
@@ -643,7 +700,9 @@ export async function compileCargo(directory, manifest, source, output, { clippy
   buildOutput.registry = await analysis.snapshot(cargoMessages, path => lookup(root, path));
   buildOutput.workspace = project.workspace_root;
   if (buildOnly && !checkOnly) {
-    return { code: 0, diagnostics, buildOutput, cargoArtifacts: workspaceArtifacts(project, cargoMessages, root) };
+    const cargoArtifacts = workspaceArtifacts(project, cargoMessages, root, emittedFiles);
+    if (namedFiles.size) cargoArtifacts.named = [...namedFiles];
+    return { code: 0, diagnostics, buildOutput, cargoArtifacts };
   }
   if (clippy || !selected) return { code: 0, diagnostics, buildOutput, invocation };
   const binary = executable?.startsWith(BUILD + '/') && lookup(root, executable)?.data;
