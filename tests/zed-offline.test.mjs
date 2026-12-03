@@ -57,6 +57,15 @@ test('offline workers use their exact module version and retain isolation header
   assert.equal((await request(modulePath)).status, 404);
 });
 
+test('the versioned workspace filesystem module is available on an offline reload', async () => {
+  const path = '/assets/vendor/zed/pkg/snippets/fs-1234/src/workspace_store.js';
+  const { request, network } = worker();
+  await request(path + '?v=abc');
+  network.response = undefined;
+  assert.equal(await (await request(path + '?v=abc')).text(), 'first version');
+  await assert.rejects(request(path + '?v=def'), /offline/);
+});
+
 test('a temporary outage retries a cold runtime module and reuses a cached version', async () => {
   const { request, network } = worker();
   const outage = new Response('temporarily unavailable', { status: 503 });

@@ -4,6 +4,7 @@ const runtimeFiles = [
   /^\/assets\/js\/(?:zed|terminal)\/[\w-]+\.js$/,
   /^\/assets\/(?:css|js)\/zed-(?:app|page)\.(?:css|js)$/,
   /^\/assets\/vendor\/zed\/pkg\/(?:zed_browser_probe|snippets\/[\w-]+\/inline\d+)\.js$/,
+  /^\/assets\/vendor\/zed\/pkg\/snippets\/fs-[0-9a-f]+\/src\/workspace_store\.js$/,
   /^\/assets\/wasm\/(?:ark-core|terminal)\.wasm$/,
   /^\/editor\/runtime\/[\w./-]+\.(?:js|mjs)$/,
 ];
