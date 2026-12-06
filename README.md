@@ -34,6 +34,7 @@ Open `http://127.0.0.1:8767/`. The checked-in WebAssembly and terminal display a
 - `src/orbit/` — the homepage particle simulation, compiled to WebAssembly.
 - `src/terminal/` — Rust filesystem and browser commands.
 - `connector/` — optional local Ark connector.
+- `server/` — local SQLite account and sync server (`node server/account-server.mjs --static .`).
 - `scripts/` — build and public-source audit commands.
 - `tests/` — shell, editor, game, and connector checks.
 

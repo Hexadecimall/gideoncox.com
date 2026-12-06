@@ -18,6 +18,8 @@
   white-space: nowrap;
 }
 .quote-toggle[aria-expanded=true] { color: var(--lime); border-color: var(--lime); }
+.quote-toggle[data-signed-in]::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: var(--lime); vertical-align: 1px; box-shadow: 0 0 8px var(--lime); }
+.quote-footer a { color: var(--lime); text-decoration: underline; text-underline-offset: 3px; }
 #greeting-panel {
   position: absolute;
   right: 0;

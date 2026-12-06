@@ -28,8 +28,18 @@
 .account-page button:disabled, .account-page input:disabled { opacity: .45; cursor: default; }
 .account-page button.account-button-primary:disabled { opacity: .35; }
 .account-page button:focus-visible, .account-page input:focus-visible, .account-page a:focus-visible { outline: 2px solid var(--lime); outline-offset: 4px; }
-.account-email { font-size: 18px; overflow-wrap: anywhere; }
-.account-verified { color: var(--muted); line-height: 1.7; margin: 10px 0 22px; font-size: 13px; }
+.account-email { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; margin: 0 0 6px; }
+.account-verified { color: var(--lime); line-height: 1.7; margin: 0 0 22px; font-size: 12px; }
+.account-inline { display: flex; gap: 10px; align-items: stretch; margin-bottom: 22px; }
+.account-inline input { margin: 0; flex: 1; }
+.account-inline .account-button { white-space: nowrap; }
+.account-sync-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; margin: 4px 0 18px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.account-sync-row strong { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.account-sync-row .account-note { margin: 0; }
+.account-sync-row .account-button { white-space: nowrap; flex-shrink: 0; }
+.account-password-change { margin: 0 0 22px; }
+.account-password-change summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 6px 0; }
+.account-password-change form { margin-top: 16px; }
 .account-library { margin-top: 46px; }
 .account-library-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 20px; margin-bottom: 24px; }
 .account-library-heading h2 { margin-bottom: 0; }

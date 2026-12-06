@@ -32,15 +32,26 @@ export async function initAccount(root, {fetcher = globalThis.fetch, view = root
       find('auth-title').textContent = mode === 'register' ? 'Create an account' : 'Sign in';
       find('auth-submit').textContent = mode === 'register' ? 'Create account' : 'Sign in';
       find('auth-password').autocomplete = mode === 'register' ? 'new-password' : 'current-password';
+      const nameWrap = find('auth-name-wrap');
+      if (nameWrap) nameWrap.hidden = mode !== 'register';
       for (const button of root.querySelectorAll('[data-account-mode]'))
         button.setAttribute('aria-pressed', String(button.getAttribute('data-account-mode') === mode));
+    };
+    const notifyAuth = () => {
+      try {
+        view?.dispatchEvent?.(new CustomEvent('site-account-auth-changed', {detail: client?.current ?? {authenticated: false}}));
+      } catch { /* test views without CustomEvent */ }
     };
     const render = () => {
       showMode(mode);
       const account = client?.current.account;
       if (!account) { find('account-purchases').replaceChildren(); find('account-downloads').replaceChildren(); return; }
       find('account-email').textContent = account.email;
-      find('account-verified').textContent = account.verified ? 'Email verified' : 'Verify your email to use all account features.';
+      const profileName = find('profile-name');
+      if (profileName && document.activeElement !== profileName) profileName.value = account.display_name || '';
+      const headingName = find('account-display-name');
+      if (headingName) headingName.textContent = account.display_name || account.email.split('@')[0];
+      find('account-verified').textContent = account.verified ? 'Signed in across gideoncox.com' : 'Verify your email to use all account features.';
       find('resend-verification').hidden = account.verified;
       find('account-library').hidden = !account.verified;
     };
@@ -121,12 +132,41 @@ export async function initAccount(root, {fetcher = globalThis.fetch, view = root
     }));
     find('account-auth').addEventListener('submit', event => {
       event.preventDefault();
+      const submittingRegister = mode === 'register';
       void action(async () => {
         const password = find('auth-password');
-        try { await client[mode === 'register' ? 'register' : 'login'](find('auth-email').value, password.value); }
-        finally { password.value = ''; }
+        const nameInput = find('auth-name');
+        try {
+          if (submittingRegister) await client.register(find('auth-email').value, password.value, nameInput?.value ?? '');
+          else await client.login(find('auth-email').value, password.value);
+        } finally { password.value = ''; }
+        if (nameInput) nameInput.value = '';
         mode = 'login';
-      }, mode === 'register' ? 'Check your email to verify your account.' : 'Signed in.', true);
+        notifyAuth();
+        status(submittingRegister && !client.current.account?.verified ? 'Check your email to verify your account.' : submittingRegister ? 'Account created.' : 'Signed in.');
+      }, '', true);
+    });
+    find('profile-form')?.addEventListener('submit', event => {
+      event.preventDefault();
+      void action(async () => {
+        await client.updateProfile({displayName: find('profile-name').value});
+        notifyAuth();
+      }, 'Display name updated.');
+    });
+    find('password-form')?.addEventListener('submit', event => {
+      event.preventDefault();
+      void action(async () => {
+        const current = find('current-password');
+        const next = find('new-password');
+        try { await client.updateProfile({currentPassword: current.value, newPassword: next.value}); }
+        finally { current.value = ''; next.value = ''; }
+      }, 'Password updated.');
+    });
+    find('sync-now')?.addEventListener('click', () => {
+      void action(async () => {
+        if (view?.siteAccount?.syncNow) await view.siteAccount.syncNow();
+        else await client.syncRead();
+      }, 'Account data synced.');
     });
     find('account-forgot').addEventListener('submit', event => {
       event.preventDefault(); void action(() => client.forgot(find('forgot-email').value),
@@ -140,7 +180,7 @@ export async function initAccount(root, {fetcher = globalThis.fetch, view = root
         fragment = null; mode = 'login';
       }, 'Password changed. Sign in with your new password.');
     });
-    find('account-logout').addEventListener('click', () => action(() => client.logout(), 'Signed out.'));
+    find('account-logout').addEventListener('click', () => action(async () => { await client.logout(); notifyAuth(); }, 'Signed out.'));
     find('resend-verification').addEventListener('click', () => action(() => client.resend(), 'Check your email for a verification link.'));
     find('refresh-library').addEventListener('click', () => action(async () => { await client.session(); }, 'Library refreshed.', true));
     try {

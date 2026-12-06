@@ -19,6 +19,13 @@ export function validatePassword(value) {
   return value;
 }
 
+export function validateDisplayName(value) {
+  if (typeof value !== 'string') throw new AccountError('Enter a valid display name.');
+  const cleaned = value.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+  if (cleaned.length > 32) throw new AccountError('Display names can be up to 32 characters.');
+  return cleaned;
+}
+
 export function validateSession(value) {
   if (!value || typeof value.authenticated !== 'boolean') throw new AccountError('Invalid account response.');
   if (!value.authenticated) return Object.freeze({authenticated: false});
@@ -26,8 +33,9 @@ export function validateSession(value) {
   if (!account || !/^ac_[a-f0-9]{64}$/.test(account.id ?? '') ||
       typeof account.verified !== 'boolean' || !secret.test(value.csrf_token ?? ''))
     throw new AccountError('Invalid account response.');
+  const displayName = account.display_name === undefined ? '' : validateDisplayName(account.display_name);
   return Object.freeze({authenticated: true,
-    account: Object.freeze({id: account.id, email: validateEmail(account.email), verified: account.verified}),
+    account: Object.freeze({id: account.id, email: validateEmail(account.email), display_name: displayName, verified: account.verified}),
     csrf_token: value.csrf_token});
 }
 
@@ -59,8 +67,9 @@ export class AccountClient {
     const headers = {'Content-Type': 'application/json'};
     if (authenticated) headers['X-Site-CSRF'] = this.#csrf;
     let response;
+    const fetcher = this.fetcher;
     try {
-      response = await this.fetcher(this.api + '/v1/account/' + operation, {
+      response = await fetcher(this.api + '/v1/account/' + operation, {
         method: 'POST', credentials: 'include', redirect: 'error', cache: 'no-store', headers,
         body: JSON.stringify(body), signal: AbortSignal.timeout(30000)
       });
@@ -78,7 +87,7 @@ export class AccountClient {
       throw new AccountError('The account service is unavailable. Try again.', response.status);
     }
     const text = await response.text();
-    if (text.length > 65536) throw new AccountError('Invalid account response.');
+    if (text.length > 524288) throw new AccountError('Invalid account response.');
     try {
       const result = JSON.parse(text);
       if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error();
@@ -94,8 +103,39 @@ export class AccountClient {
   async login(email, password) {
     return this.#setSession(await this.request('login', {email: validateEmail(email), password: validatePassword(password)}, false));
   }
-  async register(email, password) {
-    return this.#setSession(await this.request('register', {email: validateEmail(email), password: validatePassword(password)}, false));
+  async register(email, password, displayName = '') {
+    const body = {email: validateEmail(email), password: validatePassword(password)};
+    const name = validateDisplayName(displayName);
+    if (name) body.display_name = name;
+    return this.#setSession(await this.request('register', body, false));
+  }
+  async updateProfile({displayName, currentPassword, newPassword}) {
+    const body = {};
+    if (displayName !== undefined) body.display_name = validateDisplayName(displayName);
+    if (newPassword !== undefined) {
+      body.current_password = validatePassword(currentPassword);
+      body.new_password = validatePassword(newPassword);
+    }
+    return this.#setSession(await this.request('profile', body));
+  }
+  async syncRead(namespaces) {
+    const body = Array.isArray(namespaces) && namespaces.length ? {namespaces} : {};
+    const result = await this.request('sync', body);
+    if (!result.data || typeof result.data !== 'object' || Array.isArray(result.data))
+      throw new AccountError('Invalid sync response.');
+    return result;
+  }
+  async syncWrite(updates) {
+    if (!updates || typeof updates !== 'object' || Array.isArray(updates))
+      throw new AccountError('Invalid sync payload.');
+    const result = await this.request('sync', {updates});
+    if (!result.data || typeof result.data !== 'object' || Array.isArray(result.data))
+      throw new AccountError('Invalid sync response.');
+    return result;
+  }
+  async deleteAccount(password) {
+    await this.request('delete', {password: validatePassword(password)});
+    this.#csrf = ''; this.#current = Object.freeze({authenticated: false});
   }
   async logout() { await this.request('logout'); this.#csrf = ''; this.#current = Object.freeze({authenticated: false}); }
   async verify(token) {

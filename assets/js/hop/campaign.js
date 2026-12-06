@@ -9,7 +9,8 @@ export function createCampaign(engine) {
   const dash = document.querySelector('#hop-dash');
   const route = document.querySelector('#hop-route');
   function refreshSave() { try { const latest = localStorage.getItem('hop-campaign'); if (latest) save = normalizeSave(JSON.parse(latest)); } catch {} }
-  function persist() { try { localStorage.setItem('hop-campaign', JSON.stringify(save)); } catch { document.querySelector('#hop-status').textContent = 'Progress could not be saved in this browser.'; } }
+  function persist() { try { localStorage.setItem('hop-campaign', JSON.stringify(save)); window.dispatchEvent(new CustomEvent('site-sync-dirty', { detail: { namespace: 'hop' } })); } catch { document.querySelector('#hop-status').textContent = 'Progress could not be saved in this browser.'; } }
+  window.addEventListener('site-data-synced', () => { refreshSave(); render(); });
   function render() {
     stats.textContent = `level ${levelFor(save.xp)} · ${save.credits} credits · ${availablePoints(save)} skill point${availablePoints(save) === 1 ? '' : 's'}`;
     panel.querySelectorAll('[data-stage]').forEach(button => { const value = Number(button.dataset.stage); button.disabled = active || (value >= 0 && value > save.unlocked); button.setAttribute('aria-pressed', String(value < 0 ? endless : !endless && value === stage)); });

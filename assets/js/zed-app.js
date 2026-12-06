@@ -52,6 +52,23 @@ async function downloadWasm() {
 }
 
 async function prepareRuntime(notifyDatabase) {
+  // Pull any account-synced Zed settings before workspace_store opens IndexedDB.
+  try {
+    const { siteAccount } = await import('./account-sync.mjs?v=account-1');
+    await Promise.race([siteAccount?.ready, new Promise(resolve => setTimeout(resolve, 1500))]);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && siteAccount?.authenticated) {
+        siteAccount.push('zed');
+        void siteAccount.flush();
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      if (siteAccount?.authenticated) {
+        siteAccount.push('zed');
+        void siteAccount.flush();
+      }
+    });
+  } catch { /* Offline or disabled accounts keep Zed starting normally. */ }
   const [zed, { prepareEditorServices }] = await Promise.all([
     import(`/assets/vendor/zed/pkg/zed_browser_probe.js?v=${build}`),
     import('./zed/startup-services.js?v=lma-shared-1'),

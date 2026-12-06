@@ -44,7 +44,7 @@ async function startDrawing() {
       undo.disabled = false;
     }
     function saveDrawing() {
-      try { localStorage.setItem('doodle-pixels-v1', btoa(Array.from(pixels, byte => String.fromCharCode(byte)).join(''))); }
+      try { localStorage.setItem('doodle-pixels-v1', btoa(Array.from(pixels, byte => String.fromCharCode(byte)).join(''))); window.dispatchEvent(new CustomEvent('site-sync-dirty', { detail: { namespace: 'doodle' } })); }
       catch { /* Drawing still works when storage is unavailable. */ }
     }
     runtime.clear_drawing();

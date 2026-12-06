@@ -62,7 +62,7 @@ refreshLessons();
 
 function configurationKey() { return `${mode}:${mode === 'time' ? seconds : wordCount}:${Number(punctuation)}:${Number(numbers)}`; }
 function save() {
-  try { localStorage.setItem(storageKey, JSON.stringify(saved)); } catch {}
+  try { localStorage.setItem(storageKey, JSON.stringify(saved)); window.dispatchEvent(new CustomEvent('site-sync-dirty', { detail: { namespace: 'typing' } })); } catch {}
 }
 function controls() {
   saved.options = { mode, seconds, wordCount, punctuation, numbers, showKeyboard, lessonIndex };

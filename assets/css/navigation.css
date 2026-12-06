@@ -210,6 +210,7 @@
 }
 
 .menu-children > a { min-height: 44px; display: flex; align-items: center; }
+.menu-account[data-signed-in]::after { content: ''; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--lime); box-shadow: 0 0 8px var(--lime); }
 @media (max-width: 600px), (pointer: coarse) {
   .menu-toggle { min-width: 44px; min-height: 44px; justify-content: center; }
   .site-menu { padding-bottom: env(safe-area-inset-bottom); overscroll-behavior: contain; }

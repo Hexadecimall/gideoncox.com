@@ -231,7 +231,7 @@ function gameOver() {
   if (score > best) {
     best = score;
     bestOutput.value = String(best);
-    try { localStorage.setItem('hop-best', String(best)); } catch {}
+    try { localStorage.setItem('hop-best', String(best)); window.dispatchEvent(new CustomEvent('site-sync-dirty', { detail: { namespace: 'hop' } })); } catch {}
   }
   message.textContent = campaign?.finish() || `${score} m`;
   firing = false;

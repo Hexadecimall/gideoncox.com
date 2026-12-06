@@ -38,7 +38,10 @@ function read(key, fallback) {
 }
 
 function write(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Private mode keeps the session working. */ }
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    window.dispatchEvent(new CustomEvent('site-sync-dirty', { detail: { namespace: 'lma' } }));
+  } catch { /* Private mode keeps the session working. */ }
 }
 
 function bytes(value) {
@@ -286,7 +289,10 @@ async function connectDesktop(event) {
     desktopModels = await lma.manage('connect', { url: el.desktopUrl.value, key: el.desktopKey.value });
     el.desktopDisconnect.hidden = false;
     say(desktopModels.length ? `Connected to desktop LMA (${desktopModels.length} model${desktopModels.length === 1 ? '' : 's'}).` : 'Desktop LMA has no models.');
-    try { localStorage.setItem('lma.desktop-url', el.desktopUrl.value); } catch { /* optional */ }
+    try {
+      localStorage.setItem('lma.desktop-url', el.desktopUrl.value);
+      window.dispatchEvent(new CustomEvent('site-sync-dirty', { detail: { namespace: 'lma' } }));
+    } catch { /* optional */ }
     renderSelect();
     if (desktopModels.length) await choose({ type: 'desktop', id: desktopModels[0] });
   } catch (error) {
@@ -551,7 +557,16 @@ function saveSettings() {
     temperature: Math.min(2, Math.max(0, Number(el.temperature.value) || 0)),
   };
   write(SETTINGS_KEY, settings);
+  window.addEventListener('site-data-synced', () => {
+  if (current) return;
+  settings = { system: '', maxTokens: 512, temperature: 0.7, ...read(SETTINGS_KEY, {}) };
+  history = read(CHAT_KEY, []).filter(m => (m?.role === 'user' || m?.role === 'assistant') && typeof m.content === 'string');
+  try { el.desktopUrl.value = localStorage.getItem('lma.desktop-url') || el.desktopUrl.value; } catch { /* optional */ }
   renderSettings();
+  renderHistory();
+});
+
+renderSettings();
 }
 
 // Wiring
@@ -614,6 +629,15 @@ el.prompt.addEventListener('keydown', event => {
 el.prompt.addEventListener('input', resizePrompt);
 el.stop.addEventListener('click', stop);
 try { el.desktopUrl.value = localStorage.getItem('lma.desktop-url') || el.desktopUrl.value; } catch { /* optional */ }
+
+window.addEventListener('site-data-synced', () => {
+  if (current) return;
+  settings = { system: '', maxTokens: 512, temperature: 0.7, ...read(SETTINGS_KEY, {}) };
+  history = read(CHAT_KEY, []).filter(m => (m?.role === 'user' || m?.role === 'assistant') && typeof m.content === 'string');
+  try { el.desktopUrl.value = localStorage.getItem('lma.desktop-url') || el.desktopUrl.value; } catch { /* optional */ }
+  renderSettings();
+  renderHistory();
+});
 
 renderSettings();
 renderHistory();
