@@ -14,7 +14,7 @@ const tags = (html, name) => [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, '
 const base = new URL('https://header.invalid/');
 const resource = (reference, page) => new URL(reference, new URL(page, base)).pathname;
 const sharedStyles = new Set(['base', 'navigation', 'tools', 'motion', 'quote', 'doodle'].map(name => `/assets/css/${name}.css`));
-const sharedScripts = new Set(['preferences', 'navigation', 'tools', 'cps', 'quote', 'doodle'].map(name => `/assets/js/${name}.js`));
+const sharedScripts = new Set(['preferences', 'navigation', 'tools', 'cps', 'greeting', 'doodle'].map(name => `/assets/js/${name}.js`));
 const styles = (html, page) => tags(html, 'link')
   .filter(tag => attr(tag, 'rel') === 'stylesheet')
   .map(tag => resource(attr(tag, 'href'), page)).filter(path => sharedStyles.has(path));
@@ -36,14 +36,14 @@ test('Frame loads shared header styles in the same order as Home', async () => {
   assert.match(actions, /margin-left\s*:\s*auto\s*;/);
 });
 
-test('Frame loads the shared header behavior, including Quote, in Home order', async () => {
+test('Frame loads the shared header behavior, including the greeting, in Home order', async () => {
   const expected = scripts(home, '/');
   assert.equal(new Set(expected.map(entry => entry.path)).size, sharedScripts.size);
   assert.deepEqual(scripts(frame, '/projects/frame/'), expected);
   for (const {path} of expected) await readFile(new URL(`..${path}`, import.meta.url));
-  const quote = await readFile(new URL('../assets/js/quote.js', import.meta.url), 'utf8');
-  for (const match of quote.matchAll(/querySelector\(['"]#([\w-]+)['"]\)/g))
-    assert.ok(tags(header(frame), '[a-z][a-z0-9-]*').some(tag => attr(tag, 'id') === match[1]), `Missing quote control: ${match[1]}`);
+  const greeting = await readFile(new URL('../assets/js/greeting.js', import.meta.url), 'utf8');
+  for (const match of greeting.matchAll(/querySelector\(['"]#([\w-]+)['"]\)/g))
+    assert.ok(tags(header(frame), '[a-z][a-z0-9-]*').some(tag => attr(tag, 'id') === match[1]), `Missing greeting control: ${match[1]}`);
 });
 
 test('Frame preserves the Home header button order, menu control and g. icon', () => {
@@ -51,7 +51,7 @@ test('Frame preserves the Home header button order, menu control and g. icon', (
   const actual = header(frame);
   const buttonIds = html => tags(html, 'button').map(tag => attr(tag, 'id')).filter(Boolean);
   assert.deepEqual(buttonIds(actual), buttonIds(expected));
-  const controls = ['doodle-toggle', 'quote-toggle', 'cps-toggle'];
+  const controls = ['doodle-toggle', 'greeting-toggle', 'cps-toggle'];
   assert.deepEqual(buttonIds(actual).filter(id => controls.includes(id)), controls);
   for (const html of [expected, actual]) {
     const menu = tags(html, 'button').find(tag => attr(tag, 'id') === 'menu-toggle');

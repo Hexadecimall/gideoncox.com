@@ -4,7 +4,7 @@
 .terminal-toolbar { display: flex; align-items: center; gap: 20px; padding: 0 18px; min-height: 52px; border-bottom: 1px solid #29342d; background: #101512; }
 .terminal-title, .connection-actions { display: flex; align-items: center; gap: 14px; }
 .terminal-title h1 { margin: 0; font: 400 13px var(--mono); }
-.terminal-title a { display: grid; place-items: center; width: 36px; height: 40px; font-size: 20px; }
+.terminal-title a { display: inline-flex; align-items: center; justify-content: flex-start; width: 28px; height: 40px; font-size: 20px; }
 .terminal-modes { display: flex; align-self: stretch; gap: 4px; }
 .terminal-toolbar button { min-height: 44px; padding: 0 12px; border: 0; background: transparent; color: var(--muted); font: 11px var(--mono); cursor: pointer; }
 .terminal-modes button { border-bottom: 1px solid transparent; }

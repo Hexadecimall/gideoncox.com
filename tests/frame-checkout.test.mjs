@@ -150,6 +150,6 @@ test('purchase return page keeps shared navigation, excludes indexing and starts
   assert.match(html, /name="referrer" content="no-referrer"/);
   assert.match(html, /data-download-license disabled/);
   assert.match(html, /href="\/projects\/frame\/"/);
-  assert.match(html, /assets\/js\/quote\.js/);
+  assert.match(html, /assets\/js\/greeting\.js/);
   assert.ok(!/license_key\s*[:=]/.test(html));
 });

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrowserLma } from '../editor/runtime/lma/client.js';
-import { QwenToolStream, qwenToolPrompt } from '../editor/runtime/lma/qwen-tools.js';
-import { DesktopLma, desktopUrl } from '../editor/runtime/lma/desktop.js';
-import { deleteModel, importModel, installedModels, installModel, modelFiles, recommendedModel, searchModels } from '../editor/runtime/lma/model-cache.js';
+import { BrowserLma } from '../lma/runtime/client.js';
+import { QwenToolStream, qwenToolPrompt } from '../lma/runtime/qwen-tools.js';
+import { DesktopLma, desktopUrl } from '../lma/runtime/desktop.js';
+import { deleteModel, importModel, installedModels, installModel, modelFiles, recommendedModel, searchModels } from '../lma/runtime/model-cache.js';
 
 const tools = [{ type: 'function', function: { name: 'read_file', parameters: { type: 'object' } } }];
 

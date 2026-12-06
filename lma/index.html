@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+ <head>
+  <script src="../assets/js/preferences.js">
+  </script>
+  <meta charset="utf-8"/>
+  <meta content="width=device-width, initial-scale=1" name="viewport"/>
+  <meta content="#0b0e11" name="theme-color"/>
+  <meta content="LMA runs GGUF language models locally in the browser with WebAssembly. Chat with a downloaded model; prompts and model files stay on the device." name="description"/>
+  <link href="https://gideoncox.com/lma/" rel="canonical"/>
+  <meta content="index,follow,max-image-preview:large" name="robots"/>
+  <meta content="website" property="og:type"/>
+  <meta content="random crap" property="og:site_name"/>
+  <meta content="LMA · random crap" property="og:title"/>
+  <meta content="LMA runs GGUF language models locally in the browser with WebAssembly. Chat with a downloaded model; prompts and model files stay on the device." property="og:description"/>
+  <meta content="https://gideoncox.com/lma/" property="og:url"/>
+  <meta content="summary" name="twitter:card"/>
+  <meta content="LMA · random crap" name="twitter:title"/>
+  <meta content="LMA runs GGUF language models locally in the browser with WebAssembly. Chat with a downloaded model; prompts and model files stay on the device." name="twitter:description"/>
+  <title>
+   LMA · random crap
+  </title>
+  <link href="../assets/icons/favicon.svg" rel="icon" type="image/svg+xml"/>
+  <link href="../assets/css/base.css?v=20261014-4" rel="stylesheet"/>
+  <link href="../assets/css/navigation.css?v=20261014-4" rel="stylesheet"/>
+  <link href="../assets/css/tools.css?v=20261206-2" rel="stylesheet"/>
+  <link href="../assets/css/motion.css?v=20261014-4" rel="stylesheet"/>
+  <link href="../assets/css/quote.css?v=20261206-2" rel="stylesheet"/>
+  <link href="/assets/css/doodle.css?v=20261206-2" rel="stylesheet"/>
+  <link href="/assets/css/ambient.css?v=20261014-4" rel="stylesheet"/>
+  <link href="../assets/css/lma.css?v=20261206-2" rel="stylesheet"/>
+ </head>
+ <body class="lma-view">
+  <header id="site-header">
+   <div class="shell nav">
+    <button aria-controls="site-menu" aria-expanded="false" aria-label="Open menu" class="brand menu-toggle" id="menu-toggle">
+     <span class="brand-mark">
+      g.
+     </span>
+    </button>
+    <div class="header-actions">
+     <aside class="doodle-section" aria-label="Doodle pad">
+      <button class="quote-toggle" id="doodle-toggle" aria-label="Doodle pad" aria-controls="doodle-panel" aria-expanded="false"><span class="label-full">Doodle pad</span><span class="label-short" aria-hidden="true">Doodle</span></button>
+      <div class="small-tool" id="doodle-panel" hidden>
+      <div class="tool-heading">
+       <h3>
+        Doodle pad
+       </h3>
+       <span>
+        
+       </span>
+      </div>
+      <div class="doodle-surface">
+       <canvas aria-label="Drawing pad. Drag to draw. Arrow keys move the brush, Shift plus arrows draw, and Space adds a dot." height="96" id="drawing" role="img" tabindex="0" width="160">
+       </canvas>
+      </div>
+      <div class="tool-body">
+       <div class="drawing-toolbar">
+        <div aria-label="Ink color" class="drawing-inks" role="group">
+         <button aria-label="Lime ink" aria-pressed="true" class="ink-button" data-ink="c6f277" disabled="" style="--swatch:#c6f277">
+         </button>
+         <button aria-label="Blue ink" aria-pressed="false" class="ink-button" data-ink="88c9dc" disabled="" style="--swatch:#88c9dc">
+         </button>
+         <button aria-label="Purple ink" aria-pressed="false" class="ink-button" data-ink="c0adf7" disabled="" style="--swatch:#c0adf7">
+         </button>
+        </div>
+        <div class="drawing-actions">
+         <button class="tool-button" disabled="" id="undo-drawing">
+          Undo
+         </button>
+         <button class="tool-button" disabled="" id="clear-drawing">
+          Clear
+         </button>
+        </div>
+       </div>
+       <p class="sr-only" id="drawing-status" role="status">
+        Loading…
+       </p>
+      </div>
+      </div>     </aside>
+
+     <aside aria-label="Greeting" class="greeting-section">
+      <button aria-controls="greeting-panel" aria-expanded="false" class="quote-toggle" id="greeting-toggle" aria-label="Greeting">
+       <span class="label-full" id="greeting-label">Hello!</span><span class="label-short" aria-hidden="true">Hi</span>
+      </button>
+      <div class="small-tool" hidden="" id="greeting-panel">
+       <div class="quote-body greeting-body">
+        <p class="greeting-text" id="greeting-text" aria-live="polite">Welcome, friend!</p>
+        <nav aria-label="Start something" class="greeting-links">
+         <a href="/editor/">Write code in Zed</a>
+         <a href="/lma/">Chat with LMA</a>
+         <a href="/terminal/">Open a terminal</a>
+         <a href="/games/hop/">Play Hop</a>
+        </nav>
+        <form class="greeting-name" id="greeting-form">
+         <label for="greeting-name">Your name</label>
+         <div><input autocomplete="nickname" id="greeting-name" maxlength="32" placeholder="friend" spellcheck="false"/><button class="tool-button" type="submit">Save</button></div>
+        </form>
+        <div class="quote-footer"><span>Saved in this browser only.</span><button class="tool-button" id="greeting-next" type="button">Another</button></div>
+       </div>
+      </div>
+     </aside>
+     <aside aria-label="CPS tester" class="cps-section" id="cps-tester">
+      <button aria-controls="cps-panel" aria-expanded="false" class="cps-toggle" id="cps-toggle" aria-label="CPS tester">
+       <span class="label-full">CPS tester</span><span class="label-short" aria-hidden="true">CPS</span>
+      </button>
+      <div class="small-tool cps-card" hidden="" id="cps-panel">
+       <div class="tool-body">
+        <div class="cps-heading">
+         <span>
+          5-second test
+         </span>
+         <button class="tool-button" hidden="" id="cps-reset">
+          Try again
+         </button>
+        </div>
+        <div class="cps-stats">
+         <div>
+          <output id="cps-score">
+           0.0
+          </output>
+          <span>
+           clicks / second
+          </span>
+         </div>
+         <div>
+          <output id="cps-clicks">
+           0
+          </output>
+          <span>
+           clicks
+          </span>
+         </div>
+         <div>
+          <output id="cps-time">
+           5.0
+          </output>
+          <span>
+           seconds left
+          </span>
+         </div>
+        </div>
+        <button class="cps-target" id="cps-target">
+         <strong>
+          Click to start
+         </strong>
+        </button>
+        <div aria-hidden="true" class="cps-track">
+         <div id="cps-progress">
+         </div>
+        </div>
+        <p class="sr-only" id="cps-status" role="status">
+         Your first click starts the timer.
+        </p>
+       </div>
+      </div>
+     </aside>
+    </div>
+   </div>
+   <div class="site-menu" hidden="" id="site-menu">
+    <div class="shell">
+     <nav aria-label="Site navigation" class="menu-bar">
+      <div class="menu-group">
+       <button aria-controls="projects-panel" aria-expanded="false" data-menu-panel="projects">
+        <svg aria-hidden="true" class="menu-icon" viewbox="0 0 24 24">
+         <path d="M3 7V5h6l2 2h10v12H3Z">
+         </path>
+        </svg>
+        projects
+        <span aria-hidden="true" class="menu-arrow">
+         ›
+        </span>
+       </button>
+       <div aria-label="projects" class="menu-panel" hidden="" id="projects-panel" role="region">
+        <div class="menu-children">
+         <a href="/projects/frame/">
+          Frame
+         </a>
+         <a href="/projects/astral/">Astral</a>
+         <a href="/projects/ark/">Ark</a>
+         <a href="/projects/">All projects</a>
+        </div>
+       </div>
+      </div>
+      <div class="menu-group">
+       <button aria-controls="tools-panel" aria-expanded="false" data-menu-panel="tools">
+        <svg aria-hidden="true" class="menu-icon" viewbox="0 0 24 24">
+         <path d="M14 4a6 6 0 0 0-5 8l-6 6 3 3 6-6a6 6 0 0 0 8-7l-4 4-4-4 4-4Z">
+         </path>
+        </svg>
+        tools
+        <span aria-hidden="true" class="menu-arrow">
+         ›
+        </span>
+       </button>
+       <div aria-label="tools" class="menu-panel" hidden="" id="tools-panel" role="region">
+        <div class="menu-children">
+         <a href="/terminal/">
+          Terminal
+         </a>
+         <a href="/editor/">
+          Zed
+         </a>
+         <a href="/lma/">
+          LMA
+         </a>
+        </div>
+       </div>
+      </div>
+      <div class="menu-group">
+       <button aria-controls="games-panel" aria-expanded="false" data-menu-panel="games">
+        <svg aria-hidden="true" class="menu-icon" viewBox="0 0 24 24"><path d="M7 7h10l4 11-3 2-4-4h-4l-4 4-3-2Z M7 10v4 M5 12h4 M16 11h.01 M18 13h.01"/></svg>
+        games <span aria-hidden="true" class="menu-arrow">›</span>
+       </button>
+       <div aria-label="games" class="menu-panel" hidden id="games-panel" role="region">
+        <div class="menu-children"><a href="/games/hop/">Hop</a><a href="/games/supersatisfaction/">SuperSatisfaction</a></div>
+       </div>
+      </div>
+      <div class="menu-group">
+       <button aria-controls="uncategorized-panel" aria-expanded="false" data-menu-panel="uncategorized">
+        <svg aria-hidden="true" class="menu-icon" viewBox="0 0 24 24"><path d="M3 7V5h6l2 2h10v12H3Z"/></svg>
+        uncategorized <span aria-hidden="true" class="menu-arrow">›</span>
+       </button>
+       <div aria-label="uncategorized" class="menu-panel" hidden id="uncategorized-panel" role="region">
+        <div class="menu-children"><a href="/uncategorized/typing/">Typing tester</a></div>
+       </div>
+      </div>
+      <a href="https://github.com/Hexadecimall" rel="noopener noreferrer" target="_blank">
+       <svg aria-hidden="true" class="menu-icon" viewbox="0 0 24 24">
+        <circle cx="6" cy="5" r="2">
+        </circle>
+        <circle cx="6" cy="19" r="2">
+        </circle>
+        <circle cx="18" cy="6" r="2">
+        </circle>
+        <path d="M6 7v10M18 8v2c0 4-12 2-12 7">
+        </path>
+       </svg>
+       github
+       <span aria-hidden="true" class="menu-arrow">
+        ↗
+       </span>
+      </a>
+      <a class="menu-account" href="/account/"><svg aria-hidden="true" class="menu-icon" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>account</a>
+      <a href="/settings/"><svg aria-hidden="true" class="menu-icon" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="var(--bg)"/><circle cx="15" cy="17" r="2.5" fill="var(--bg)"/></svg>settings</a>
+     </nav>
+    </div>
+   </div>
+  </header>
+  <main class="lma-page" id="top">
+   <section class="lma-app" aria-label="LMA">
+    <aside class="lma-side" aria-label="Models">
+     <div class="lma-brand">
+      <a href="/" aria-label="Back to main page">←</a>
+      <div>
+       <h1>LMA</h1>
+       <p>Local models, running in this browser.</p>
+      </div>
+     </div>
+     <div class="lma-engine" id="engine" data-state="idle">
+      <span class="lma-dot" aria-hidden="true"></span>
+      <div>
+       <strong id="engine-name">No model loaded</strong>
+       <span id="engine-detail">Download or import a GGUF to start.</span>
+      </div>
+     </div>
+     <div class="lma-progress" id="transfer" hidden>
+      <div class="lma-progress-label"><span id="transfer-name"></span><span id="transfer-amount"></span></div>
+      <div class="lma-progress-track"><div id="transfer-bar"></div></div>
+     </div>
+     <section class="lma-block" aria-labelledby="library-title">
+      <div class="lma-block-head">
+       <h2 id="library-title">Downloaded</h2>
+       <button class="lma-ghost" id="import-model" type="button">Import GGUF…</button>
+      </div>
+      <ul class="lma-library" id="library"></ul>
+      <div class="lma-starter" id="starter" hidden>
+       <p>Recommended first model</p>
+       <strong>Qwen3 0.6B</strong>
+       <span>397 MB · chat · 8K context</span>
+       <button id="get-recommended" type="button">Download and load</button>
+      </div>
+     </section>
+     <section class="lma-block" aria-labelledby="find-title">
+      <h2 id="find-title">Find models</h2>
+      <form class="lma-search" id="search-form" role="search">
+       <input aria-label="Search Hugging Face" autocomplete="off" id="search-input" placeholder="Search or owner/repo" spellcheck="false" type="search"/>
+       <button type="submit">Search</button>
+      </form>
+      <div class="lma-chips" aria-label="Suggested searches">
+       <button data-search="unsloth/Qwen3-0.6B-GGUF" type="button">Qwen3</button>
+       <button data-search="bartowski/Llama-3.2-1B-Instruct-GGUF" type="button">Llama 3.2</button>
+       <button data-search="unsloth/gemma-3-1b-it-GGUF" type="button">Gemma 3</button>
+       <button data-search="HuggingFaceTB/SmolLM2-360M-Instruct-GGUF" type="button">SmolLM2</button>
+       <button data-search="Qwen/Qwen2.5-0.5B-Instruct-GGUF" type="button">Qwen2.5</button>
+      </div>
+      <div class="lma-results" id="search-results" aria-live="polite"></div>
+     </section>
+     <details class="lma-block lma-desktop" id="desktop">
+      <summary>Desktop LMA</summary>
+      <form class="lma-desktop-form" id="desktop-form">
+       <label for="desktop-url">Server</label>
+       <input autocomplete="off" id="desktop-url" spellcheck="false" type="url" value="http://127.0.0.1:8080"/>
+       <label for="desktop-key">API key</label>
+       <input autocomplete="off" id="desktop-key" placeholder="Optional" type="password"/>
+       <div class="lma-row">
+        <button id="desktop-connect" type="submit">Connect</button>
+        <button class="lma-ghost" hidden id="desktop-disconnect" type="button">Disconnect</button>
+       </div>
+      </form>
+      <p class="lma-note">Run larger models with LMA on this computer. Allow this site as the origin:</p>
+      <code>LMA_ZED_ORIGIN=https://gideoncox.com lma s MODEL</code>
+     </details>
+     <p class="lma-foot"><a href="/editor/">Zed</a> runs this same LMA build and shares its downloaded models. <a href="runtime/README.md">Runtime notes</a> · <a href="/assets/vendor/lma/lma-source.tar.gz">Source</a></p>
+    </aside>
+    <section class="lma-chat" aria-label="Chat">
+     <div class="lma-chat-bar">
+      <label class="lma-pick">
+       <span class="sr-only">Model</span>
+       <select id="model-select"></select>
+      </label>
+      <div class="lma-row">
+       <button aria-controls="settings-panel" aria-expanded="false" class="lma-ghost" id="settings-toggle" type="button">Settings</button>
+       <button class="lma-ghost" id="new-chat" type="button">New chat</button>
+      </div>
+     </div>
+     <div class="lma-settings" hidden id="settings-panel">
+      <label for="system-prompt">System prompt</label>
+      <textarea id="system-prompt" maxlength="4000" placeholder="You are a helpful assistant." rows="3"></textarea>
+      <div class="lma-settings-grid">
+       <label>Reply limit <output id="max-tokens-value"></output><input id="max-tokens" max="4096" min="32" step="32" type="range"/></label>
+       <label>Temperature <output id="temperature-value"></output><input id="temperature" max="2" min="0" step="0.1" type="range"/></label>
+      </div>
+     </div>
+     <div class="lma-messages" id="messages" role="log" aria-live="polite">
+      <div class="lma-welcome" id="welcome">
+       <div class="lma-orb" aria-hidden="true"></div>
+       <h2>Your own model, on your own device.</h2>
+       <p>LMA runs GGUF models in a WebAssembly worker. Prompts, replies, and model files stay in this browser.</p>
+       <div class="lma-prompts" id="prompt-ideas">
+        <button type="button">Explain WebAssembly like I’m five</button>
+        <button type="button">Write a haiku about a GPU</button>
+        <button type="button">Give me three names for a tiny robot</button>
+       </div>
+      </div>
+     </div>
+     <form class="lma-composer" id="composer">
+      <textarea aria-label="Message" id="prompt" placeholder="Message LMA…" rows="1"></textarea>
+      <button aria-label="Send" id="send" type="submit">↑</button>
+      <button aria-label="Stop" hidden id="stop" type="button">■</button>
+     </form>
+     <p class="lma-status" id="chat-status" role="status"></p>
+    </section>
+   </section>
+  </main>
+  <script src="../assets/js/navigation.js" type="module">
+  </script>
+  <script src="/assets/js/tools.js" type="module"></script>
+  <script src="../assets/js/cps.js" type="module">
+  </script>
+  <script src="../assets/js/greeting.js" type="module">
+  </script>
+  <script src="../assets/js/lma.js?v=lma-1" type="module"></script>
+  <script src="/assets/js/doodle.js" type="module"></script>
+  <script src="/assets/js/ambient.js" type="module"></script>
+ </body>
+</html>

@@ -17,3 +17,6 @@
   .header-actions { gap: 6px; }
   .header-actions .quote-toggle, .header-actions .cps-toggle { min-height: 44px; padding: 9px 10px; font-size: 11px; }
 }
+@media (max-width: 680px) {
+  #doodle-panel { top: 66px; }
+}

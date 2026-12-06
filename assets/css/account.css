@@ -3,16 +3,17 @@
 .account-skip:focus { top: 12px; }
 .account-breadcrumb { display: flex; gap: 14px; color: var(--muted); font-size: 12px; }
 .account-breadcrumb a:hover, .account-text-link:hover { color: var(--lime); }
-.account-text-link { padding: 14px 0; display: inline-flex; }
+.account-text-link { padding: 10px 14px; display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.account-text-link:hover { border-color: var(--lime); }
 .account-button { display: inline-flex; align-items: center; justify-content: center; gap: 16px; padding: 15px 20px; border: 1px solid var(--line); border-radius: 7px; min-height: 48px; }
 .account-button-primary { border-color: var(--lime); font-weight: 700; }
 .account-note { color: var(--muted); font-size: 12px; line-height: 1.75; margin: 0 0 16px; }
-.account-page { max-width: 1160px; min-height: 70vh; }
-.account-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 42px 0 24px; }
+.account-page { max-width: 720px; min-height: 70vh; }
+.account-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin: 32px 0 20px; }
 .account-heading h1 { margin: 0; font-size: clamp(30px, 4vw, 44px); font-weight: 400; letter-spacing: -.04em; }
-.account-heading p { color: var(--muted); line-height: 1.6; }
-.account-status { min-height: 28px; margin: 12px 0 24px; color: var(--muted); line-height: 1.7; font-size: 14px; }
-.account-card { max-width: 560px; border: 1px solid var(--line); border-radius: 12px; padding: clamp(22px, 4vw, 36px); background: var(--panel); }
+.account-heading p { color: var(--muted); line-height: 1.6; margin: 10px 0 0; }
+.account-status { min-height: 28px; margin: 12px 0 22px; color: var(--muted); line-height: 1.7; font-size: 13px; }
+.account-card { max-width: none; border: 1px solid var(--line); border-radius: 12px; padding: clamp(22px, 4vw, 36px); background: var(--panel); }
 .account-card h2, .account-library-heading h2 { font-size: 24px; font-weight: 400; margin: 0 0 24px; letter-spacing: -.025em; }
 .account-card label { display: block; font-size: 13px; margin-bottom: 8px; }
 .account-card input { display: block; width: 100%; margin: 0 0 22px; min-height: 48px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); padding: 12px; }
@@ -24,7 +25,8 @@
 .account-actions button { cursor: pointer; }
 .account-page button.account-button { background: transparent; color: var(--text); font-family: inherit; cursor: pointer; }
 .account-page button.account-button-primary { background: var(--lime); color: #0b0e11; }
-.account-page button:disabled, .account-page input:disabled { opacity: .55; cursor: default; }
+.account-page button:disabled, .account-page input:disabled { opacity: .45; cursor: default; }
+.account-page button.account-button-primary:disabled { opacity: .35; }
 .account-page button:focus-visible, .account-page input:focus-visible, .account-page a:focus-visible { outline: 2px solid var(--lime); outline-offset: 4px; }
 .account-email { font-size: 18px; overflow-wrap: anywhere; }
 .account-verified { color: var(--muted); line-height: 1.7; margin: 10px 0 22px; font-size: 13px; }

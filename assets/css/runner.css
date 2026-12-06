@@ -196,7 +196,11 @@
 .hop-skill-branch .hop-node + .hop-node::before { content: ''; position: absolute; height: 18px; border-left: 1px solid #71844d; top: -19px; left: 50%; }
 .hop-controls dl { display: grid; grid-template-columns: 100px 1fr; gap: 14px; font-size: 12px; line-height: 1.6; }
 .hop-controls dd { color: var(--muted); margin: 0; }
-.runner-actions { flex-wrap: wrap; }
+.runner-actions { flex-wrap: wrap; width: 100%; }
+@media (min-width: 601px) {
+  .runner-toolbar { justify-content: stretch; }
+  #hop-fullscreen { margin-left: auto; }
+}
 .runner:fullscreen .hop-hud { flex-shrink: 0; }
 @media(max-width: 600px) { .hop-stage-list { grid-template-columns: repeat(2, 1fr); } #hop-skill-tree { gap: 6px; } .hop-node { padding: 10px 7px; font-size: 11px; min-height: 156px; } .hop-node small { font-size: 10px; } #hop-upgrades { grid-template-columns: 1fr; } #hop-upgrades .hop-node { min-height: 100px; } .hop-hud { padding: 10px 12px; font-size: 10px; } .runner-actions { grid-template-columns: repeat(3, 1fr); } }
 .hop-auto-fire { display: flex; align-items: center; gap: 10px; font-size: 12px; padding: 14px 0; }

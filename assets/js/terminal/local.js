@@ -49,6 +49,8 @@ function setupTerminal() {
   if (terminal) return;
   ({ terminal, fit } = createDisplay(surface));
   terminal.options.disableStdin = true;
+  terminal.writeln('\x1b[2mArk local connector is disconnected.\x1b[0m');
+  terminal.writeln('\x1b[2mChoose Connect above to attach python3 ark_connector.py, or switch to Browser files.\x1b[0m');
   terminal.onResize(() => {
     if (session) call('/resize', { session, columns: terminal.cols, rows: terminal.rows }).catch(fail);
   });

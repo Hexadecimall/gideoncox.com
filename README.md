@@ -1,6 +1,6 @@
 # random crap
 
-A static personal site with Astral and Ark project pages, verified downloads, an interactive particle field, a header doodle pad, Hop, SuperSatisfaction, a typing tester, an Ark terminal, and a browser port of Zed’s editor.
+A static personal site with Astral and Ark project pages, verified downloads, an interactive particle field, a header doodle pad, Hop, SuperSatisfaction, a typing tester, an Ark terminal, a browser port of Zed’s editor, and LMA, a local AI runner.
 
 ## Preview
 
@@ -22,6 +22,7 @@ Open `http://127.0.0.1:8767/`. The checked-in WebAssembly and terminal display a
 - `downloads/` — versioned Astral CLI bundle, checksum, and pinned source installer.
 - `packaging/astral/` — portable-bundle installer and its included instructions.
 - `terminal/`, `editor/`, `settings/` — full tool and customization pages.
+- `lma/` — the LMA chat page and, in `lma/runtime/`, the browser LMA runtime that Zed’s LMA provider also loads.
 - `assets/css/` — base styles and separate styles for each interface.
 - `assets/js/` — page behavior; terminal runtime modules live in `terminal/`.
 - `assets/wasm/` — compiled modules served by the site.
@@ -88,7 +89,7 @@ The native connector check requires Ark, runs with a temporary home, and verifie
 
 ## Hosting
 
-Serve this repository root as a static site. `CNAME`, `robots.txt`, `sitemap.xml`, and `.nojekyll` are included for GitHub Pages. HTTPS is configured in the hosting settings, separately from these source files. The only external content request is the daily quote API; the terminal libraries are bundled locally.
+Serve this repository root as a static site. `CNAME`, `robots.txt`, `sitemap.xml`, and `.nojekyll` are included for GitHub Pages. HTTPS is configured in the hosting settings, separately from these source files. Terminal libraries and the LMA WebAssembly runtime are bundled locally; Hugging Face model search and downloads are optional and only run on demand.
 
 The header drawing pad saves its pixels on this device between pages. The homepage field stops while offscreen, paused, or hidden, and respects reduced-motion preferences.
 

@@ -174,7 +174,7 @@ export class DesktopLma {
   }
 
   start(id, options) {
-    if (!this.connection?.models.has(options.desktopModel)) throw new Error('Connect to the desktop LMA server in Settings.');
+    if (!this.connection?.models.has(options.desktopModel)) throw new Error('Connect to a desktop LMA server first.');
     if (this.queue.length >= 8) throw new Error('Desktop LMA request queue is full.');
     this.queue.push({ id, options, controller: new AbortController() });
     this.runNext();

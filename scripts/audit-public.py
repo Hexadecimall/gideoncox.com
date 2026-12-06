@@ -63,7 +63,7 @@ PATTERNS = {
 def inspect_data(data, label, *, path_examples=False):
     """Inspect embedded UTF-8 strings and BOM-marked UTF-16 text."""
     allowed_homes = HOME_ALLOWLIST
-    if label.replace('\\', '/') == 'editor/runtime/lma/lma-runtime.mjs':
+    if label.replace('\\', '/') == 'lma/runtime/lma-runtime.mjs':
         # Emscripten creates this home inside its virtual filesystem.
         allowed_homes = HOME_ALLOWLIST | {'/home/web_user'}
     encoding = 'utf-16' if data.startswith((b'\xff\xfe', b'\xfe\xff')) else 'utf-8'

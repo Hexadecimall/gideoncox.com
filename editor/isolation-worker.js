@@ -7,6 +7,7 @@ const runtimeFiles = [
   /^\/assets\/vendor\/zed\/pkg\/snippets\/fs-[0-9a-f]+\/src\/workspace_store\.js$/,
   /^\/assets\/wasm\/(?:ark-core|terminal)\.wasm$/,
   /^\/editor\/runtime\/[\w./-]+\.(?:js|mjs)$/,
+  /^\/lma\/runtime\/[\w.-]+\.(?:js|mjs)$/,
 ];
 
 self.addEventListener('install', () => self.skipWaiting());

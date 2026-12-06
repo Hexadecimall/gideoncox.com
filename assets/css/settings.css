@@ -5,12 +5,14 @@
 .preference { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 0 0 20px; color: var(--muted); font-size: 12px; }
 .preference:last-child { margin-bottom: 0; }
 .preference input[type=color] { border: 1px solid #465440; background: none; width: 60px; height: 34px; border-radius: 3px; padding: 3px; cursor: pointer; }
-.preference select, .preference input[type=number] { min-width: 0; max-width: 150px; padding: 8px; color: var(--text); background: #182219; border: 1px solid #465440; border-radius: 3px; font: inherit; }
+.preference select, .preference input[type=number] { min-width: 0; padding: 8px 10px; color: var(--text); background: #182219; border: 1px solid #465440; border-radius: 3px; font: inherit; }
+.preference select { appearance: none; min-width: 170px; max-width: 210px; padding-right: 30px; background: #182219 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%239aa9aa'/%3E%3C/svg%3E") no-repeat right 11px center; cursor: pointer; }
+.preference input[type=number] { width: 96px; text-align: right; }
 .preference input[type=checkbox] { accent-color: var(--lime); width: 17px; height: 17px; }
-.preference input[type=range] { accent-color: var(--lime); width: 120px; }
+.preference input[type=range] { accent-color: var(--lime); width: 132px; }
 .preference span { display: flex; align-items: center; gap: 10px; }
-.preference output { min-width: 20px; color: var(--text); }
-.preferences-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin-top: 24px; color: var(--muted); font-size: 12px; }
+.preference output { min-width: 24px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+.preferences-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin-top: 28px; padding-bottom: 16px; color: var(--muted); font-size: 12px; }
 @media (max-width: 760px) { .preferences-grid { grid-template-columns: minmax(0, 1fr); } }
 
 @media (max-width: 600px) {

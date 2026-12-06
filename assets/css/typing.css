@@ -1,7 +1,7 @@
 .typing-page { max-width: 1160px; min-height: calc(100dvh - 180px); padding-top: 34px; padding-bottom: 60px; }
-.typing-heading { display: flex; align-items: center; gap: 16px; }
+.typing-heading { display: flex; align-items: center; gap: 10px; }
 .typing-heading h1 { margin: 0; color: var(--text); font: 400 17px var(--mono); }
-.typing-back { display: grid; place-items: center; width: 44px; height: 44px; font-size: 21px; color: var(--muted); }
+.typing-back { display: inline-flex; align-items: center; justify-content: flex-start; min-width: 32px; height: 44px; font-size: 21px; color: var(--muted); }
 .typing-modes { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px; }
 .typing-page button { min-height: 44px; padding: 8px 12px; border: 0; border-radius: 3px; background: transparent; color: var(--muted); font: 12px var(--mono); cursor: pointer; }
 .typing-page button[aria-pressed=true] { color: var(--lime); }

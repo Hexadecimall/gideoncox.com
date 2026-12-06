@@ -19,10 +19,14 @@ async function prepareDatabase(notify) {
 
 async function prepareLma(zed) {
   try {
-    const { BrowserLma } = await import('/editor/runtime/lma/client.js?v=lma-generation-1');
+    // The standalone LMA tool owns this runtime. The editor-scoped worker entry
+    // keeps the worker inside the editor's cross-origin isolation.
+    const { BrowserLma } = await import('/lma/runtime/client.js?v=lma-shared-1');
     if (typeof zed.lma_worker_event === 'function') {
       globalThis.zedLma = new BrowserLma(
-        zed.lma_worker_event, undefined, message => zed.show_database_notice(message),
+        zed.lma_worker_event,
+        () => new Worker('/editor/runtime/lma-worker.js?v=lma-shared-1', { type: 'module' }),
+        message => zed.show_database_notice(message),
       );
     }
   } catch (error) {

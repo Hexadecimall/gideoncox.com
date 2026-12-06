@@ -18,29 +18,35 @@
   white-space: nowrap;
 }
 .quote-toggle[aria-expanded=true] { color: var(--lime); border-color: var(--lime); }
-#quote-panel {
+#greeting-panel {
   position: absolute;
   right: 0;
   top: calc(100% + 15px);
   width: min(370px, calc(100vw - 40px));
   box-shadow: 0 14px 36px #0005;
 }
+#greeting-label { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+@media (min-width: 761px) {
+  #greeting-label { display: inline-block; }
+}
 .quote-body { padding: 20px; max-height: calc(100dvh - 110px); overflow-y: auto; }
-.quote-heading { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 10px; margin-bottom: 22px; }
-.quote-heading time { font-variant-numeric: tabular-nums; }
-.quote-body figure { margin: 0; }
-.quote-body blockquote { margin: 0; color: var(--text); font: 15px/1.8 var(--mono); overflow-wrap: anywhere; }
-.quote-body figcaption { color: var(--lime); font-size: 12px; margin-top: 18px; }
-.quote-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 24px; color: var(--muted); font-size: 10px; }
-#quote-status { font-size: 12px; color: var(--muted); line-height: 1.7; }
+.greeting-text { margin: 0 0 18px; color: var(--text); font: 600 17px/1.55 var(--mono); letter-spacing: -.02em; overflow-wrap: anywhere; }
+.greeting-links { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.greeting-links a { padding: 9px 10px; border: 1px solid #465440; border-radius: 3px; color: var(--muted); font-size: 11px; transition: color .15s, border-color .15s; }
+.greeting-links a:hover, .greeting-links a:focus-visible { color: var(--lime); border-color: var(--lime); }
+.greeting-name { display: grid; gap: 6px; margin-top: 18px; color: var(--muted); font-size: 10px; }
+.greeting-name div { display: flex; gap: 6px; }
+.greeting-name input { flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid #465440; border-radius: 3px; background: #0b0e11; color: var(--text); font: 12px var(--mono); }
+.greeting-name input:focus-visible { outline: 1px solid var(--lime); border-color: var(--lime); }
+.quote-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; color: var(--muted); font-size: 10px; }
 @media (max-width: 520px) {
   #site-header .nav { gap: 10px; padding-right: 12px; padding-left: 12px; }
   .header-actions { gap: 7px; }
   .quote-toggle { font-size: 10px; padding: 10px 8px; min-height: 40px; }
-  #quote-panel { width: min(370px, calc(100vw - 24px)); }
+  #greeting-panel { width: min(370px, calc(100vw - 24px)); }
 }
 
-@media (max-width: 600px) {
-  #quote-panel { position: fixed; top: 76px; left: 12px; right: 12px; width: auto; }
+@media (max-width: 680px) {
+  #greeting-panel { position: fixed; top: 66px; left: 12px; right: 12px; width: auto; }
   .quote-toggle, .cps-toggle { min-height: 44px; }
 }

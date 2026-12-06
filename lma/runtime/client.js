@@ -1,7 +1,7 @@
 import {
   deleteModel, hasCachedModel, importModel, installedModels, installModel, modelFiles, recommendedModel, searchModels,
-} from './model-cache.js?v=model-download-5';
-import { DesktopLma } from './desktop.js?v=generation-1';
+} from './model-cache.js?v=lma-shared-1';
+import { DesktopLma } from './desktop.js?v=lma-shared-1';
 import { downloadWarning, memoryWarning } from './resource-warning.js?v=1';
 
 const MAX_QUEUED = 8;
@@ -150,7 +150,7 @@ export class BrowserLma {
       return;
     }
     if (!this.restoring && (this.loading || this.downloading)) throw new Error('LMA is loading a model.');
-    if (!this.ready && !this.selectedModel) throw new Error('Load a downloaded GGUF model in Settings first.');
+    if (!this.ready && !this.selectedModel) throw new Error('Load a downloaded GGUF model first.');
     if (this.queue.length >= MAX_QUEUED) throw new Error('LMA request queue is full.');
     clearTimeout(this.idleTimer);
     this.queue.push({ ...options, type: 'complete', id });

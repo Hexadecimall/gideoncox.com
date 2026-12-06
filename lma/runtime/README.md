@@ -1,4 +1,8 @@
-# Browser LMA in Zed
+# Browser LMA
+
+This directory is the browser LMA runtime. The [LMA page](../) and Zed’s LMA provider load the same files, worker, and WebAssembly build. Both share one model library: a model downloaded or imported in either tool appears in the other. Each open tab runs its own worker, so two tabs with a loaded model use memory for both.
+
+## In Zed
 
 Open **Settings → AI → LLM Providers**, click **Configure**, and find LMA. If AI is disabled, enable it in Settings.
 
@@ -26,7 +30,7 @@ The provider selection is saved in `settings.json`.
 }
 ```
 
-The browser runtime build instructions and pinned inference library are in the [corresponding source archive](../../../assets/vendor/zed/lma-source.tar.gz).
+The browser runtime build instructions and pinned inference library are in the [corresponding source archive](../../assets/vendor/lma/lma-source.tar.gz).
 
 Model sources are [Qwen3 0.6B](https://huggingface.co/Qwen/Qwen3-0.6B), the [pinned Qwen3 GGUF](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/tree/50968a4468ef4233ed78cd7c3de230dd1d61a56b), and the [pinned Qwen2.5-Coder 0.5B base GGUF](https://huggingface.co/lmstudio-community/Qwen2.5-Coder-0.5B-GGUF/tree/a25ae40c247296c6f1059f6afe3c4ebecb54d9b9).
 
@@ -42,7 +46,7 @@ In the provider settings, click **Connect** for `http://127.0.0.1:8080`, enter a
 
 ### HTTPS on loopback
 
-If the browser blocks HTTP from the live editor, use a trusted local HTTPS endpoint. The optional [Python listener](../../../connector/lma_https.py) streams requests to an existing LMA server on the same computer. It needs Python 3.8 or later and a certificate chain trusted by the browser with an IP subject alternative name for `127.0.0.1`. Keep the matching private key on the computer running LMA.
+If the browser blocks HTTP from the live editor, use a trusted local HTTPS endpoint. The optional [Python listener](../../connector/lma_https.py) streams requests to an existing LMA server on the same computer. It needs Python 3.8 or later and a certificate chain trusted by the browser with an IP subject alternative name for `127.0.0.1`. Keep the matching private key on the computer running LMA.
 
 With LMA running on port 8080 and the editor origin enabled, run:
 

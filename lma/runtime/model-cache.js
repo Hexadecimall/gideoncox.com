@@ -68,6 +68,12 @@ function entry(id, model) {
   };
 }
 
+// A pinned preset in the same shape as a `modelFiles` result, ready for `installModel`.
+export function presetModel(id) {
+  if (!Object.hasOwn(models, id)) throw new Error('Unknown model preset.');
+  return { ...entry(id, models[id]), ...models[id] };
+}
+
 async function hubJson(url) {
   const response = await fetch(url, {
     credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(15_000),
@@ -226,7 +232,7 @@ async function cacheModel(id, model, download, onBytes) {
     await downloadModel(cache, url, model, entry(id, model), onBytes);
     return cache.match(url);
   }) : cache.match(url));
-  if (!response && (!download || !model)) throw new Error('Download or import this model in Settings before loading it.');
+  if (!response && (!download || !model)) throw new Error('Download or import this model before loading it.');
   if (!response) throw new Error('The downloaded model could not be read from browser storage.');
   return response;
 }
@@ -322,12 +328,12 @@ export async function recommendedModel(id = 'coder', { download = true } = {}) {
     const files = [];
     for (const part of manifest.parts) {
       const response = await cache.match(partUrl(manifest, part));
-      if (!response) throw new Error('A GGUF part is missing. Install the model again in Settings.');
+      if (!response) throw new Error('A GGUF part is missing. Download the model again.');
       files.push(new File([await readModelBody(response)], part.filename.split('/').at(-1)));
     }
     return files;
   }
-  if (SHARD.test(url)) throw new Error('This split model is no longer installed. Install it again in Settings.');
+  if (SHARD.test(url)) throw new Error('This split model is no longer downloaded. Download it again.');
   const model = Object.hasOwn(models, id) ? models[id] : undefined;
   const response = await cacheModel(id, model, download);
   const metadata = response.headers.get(METADATA_HEADER);
