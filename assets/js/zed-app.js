@@ -71,7 +71,7 @@ async function prepareRuntime(notifyDatabase) {
   } catch { /* Offline or disabled accounts keep Zed starting normally. */ }
   const [zed, { prepareEditorServices }] = await Promise.all([
     import(`/assets/vendor/zed/pkg/zed_browser_probe.js?v=${build}`),
-    import('./zed/startup-services.js?v=lma-shared-1'),
+    import('./zed/startup-services.js?v=gh-menu-1'),
   ]);
   await prepareEditorServices(zed, notifyDatabase);
   return zed;

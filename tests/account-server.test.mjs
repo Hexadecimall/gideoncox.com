@@ -217,3 +217,21 @@ test('createSiteAccount syncs preferences, Hop, Typing, LMA, and display name ac
   assert.equal(JSON.parse(storageB.getItem('lma.settings.v1')).system, 'Be concise.');
   assert.equal(JSON.parse(storageB.getItem('lma.chat.v1')).length, 2);
 });
+
+test('account server supports Sign in with GitHub token and links profile', async t => {
+  const { origin } = await startTestServer(t, {
+    githubFetcher: async (url, options) => {
+      assert.equal(url, 'https://api.github.com/user');
+      assert.equal(options.headers.Authorization, 'Bearer ghp_valid_github_token');
+      return Response.json({ id: 98765, login: 'Hexadecimall', name: 'Hex', email: 'hex@example.invalid' });
+    },
+  });
+  const fetcher = cookieFetcher(origin);
+  const client = new AccountClient({ api: '/api', baseUrl: origin, fetcher });
+  const session = await client.loginWithGitHubToken('ghp_valid_github_token');
+  assert.equal(session.authenticated, true);
+  assert.equal(session.account.display_name, 'Hex');
+  assert.equal(session.account.github_login, 'Hexadecimall');
+  assert.equal(session.account.verified, true);
+  assert.equal((await client.session()).account.github_login, 'Hexadecimall');
+});

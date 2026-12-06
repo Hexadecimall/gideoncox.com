@@ -34,8 +34,9 @@ export function validateSession(value) {
       typeof account.verified !== 'boolean' || !secret.test(value.csrf_token ?? ''))
     throw new AccountError('Invalid account response.');
   const displayName = account.display_name === undefined ? '' : validateDisplayName(account.display_name);
+  const githubLogin = account.github_login === undefined ? '' : validateDisplayName(account.github_login);
   return Object.freeze({authenticated: true,
-    account: Object.freeze({id: account.id, email: validateEmail(account.email), display_name: displayName, verified: account.verified}),
+    account: Object.freeze({id: account.id, email: validateEmail(account.email), display_name: displayName, github_login: githubLogin, verified: account.verified}),
     csrf_token: value.csrf_token});
 }
 
@@ -61,7 +62,8 @@ export class AccountClient {
   get current() { return this.#current; }
   get csrf() { return this.#csrf; }
   async request(operation, body = {}, authenticated = true) {
-    if (!/^[a-z-]+$/.test(operation)) throw new AccountError('Invalid account request.');
+    if (!/^[a-z/-]+$/.test(operation) || operation.includes('..') || operation.startsWith('/') || operation.endsWith('/'))
+      throw new AccountError('Invalid account request.');
     if (authenticated && (!this.#current.authenticated || !this.#csrf))
       throw new AccountError('Sign in to continue.', 401);
     const headers = {'Content-Type': 'application/json'};
@@ -102,6 +104,11 @@ export class AccountClient {
   async session() { return this.#setSession(await this.request('session', {}, false)); }
   async login(email, password) {
     return this.#setSession(await this.request('login', {email: validateEmail(email), password: validatePassword(password)}, false));
+  }
+  async loginWithGitHubToken(token) {
+    if (typeof token !== 'string' || token.trim().length < 10 || /\s/.test(token.trim()))
+      throw new AccountError('Enter a valid GitHub token.');
+    return this.#setSession(await this.request('github/token', {token: token.trim()}, false));
   }
   async register(email, password, displayName = '') {
     const body = {email: validateEmail(email), password: validatePassword(password)};

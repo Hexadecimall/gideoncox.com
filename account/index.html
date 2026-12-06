@@ -248,6 +248,20 @@
       <label for="auth-password">Password</label><input id="auth-password" data-auth-password type="password" autocomplete="current-password" maxlength="256" aria-describedby="password-policy" required disabled>
       <p id="password-policy" class="account-note">At least 15 characters.</p>
       <div class="account-actions"><button class="account-button account-button-primary" data-auth-submit type="submit" disabled>Sign in</button><button class="account-link" data-account-mode="forgot" type="button" disabled>Forgot password?</button></div>
+      <div class="account-oauth">
+        <button class="account-button account-github-btn" data-github-toggle type="button" disabled>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="6" r="2"/><path d="M6 7v10M18 8v2c0 4-12 2-12 7"/></svg>
+          Sign in with GitHub
+        </button>
+        <div class="account-github-box" data-github-token-box hidden>
+          <label for="github-token">GitHub Personal Access Token</label>
+          <div class="account-inline">
+            <input id="github-token" data-github-token type="password" autocomplete="off" placeholder="ghp_... or github_pat_..." disabled>
+            <button class="account-button" data-github-signin type="button" disabled>Continue</button>
+          </div>
+          <p class="account-note">Verifies your GitHub identity via api.github.com and signs you into your gideoncox.com account.</p>
+        </div>
+      </div>
     </form>
     <form class="account-card" data-account-forgot hidden>
       <h2>Reset your password</h2><label for="forgot-email">Email</label><input id="forgot-email" data-forgot-email type="email" autocomplete="email" maxlength="254" required disabled>

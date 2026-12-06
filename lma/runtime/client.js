@@ -2,6 +2,7 @@ import {
   deleteModel, hasCachedModel, importModel, installedModels, installModel, modelFiles, recommendedModel, searchModels,
 } from './model-cache.js?v=lma-shared-1';
 import { DesktopLma } from './desktop.js?v=lma-shared-1';
+import { ExternalProviders, isExternalUrl } from './external-providers.js?v=ext-1';
 import { downloadWarning, memoryWarning } from './resource-warning.js?v=1';
 
 const MAX_QUEUED = 8;
@@ -28,6 +29,7 @@ export class BrowserLma {
     this.queue = [];
     this.ready = false;
     this.desktop = new DesktopLma(receive);
+    this.external = new ExternalProviders(receive);
   }
 
   async manage(operation, input, progress) {
@@ -58,8 +60,27 @@ export class BrowserLma {
         }
         return installedModels();
       }
-      case 'connect': return this.desktop.connect(input.url, input.key);
-      case 'disconnect': this.desktop.disconnect(); return [];
+      case 'connect': {
+        if (input?.provider || isExternalUrl(input?.url)) {
+          await this.external.connect(input);
+          return [...(this.desktop.connection?.models ?? []), ...this.external.allModelIds()];
+        }
+        const desktopModels = await this.desktop.connect(input.url, input.key);
+        return [...desktopModels, ...this.external.allModelIds()];
+      }
+      case 'disconnect': {
+        if (input?.provider) {
+          this.external.disconnect(input.provider);
+          return [...(this.desktop.connection?.models ?? []), ...this.external.allModelIds()];
+        }
+        this.desktop.disconnect();
+        this.external.disconnect();
+        return [];
+      }
+      case 'external-presets': return this.external.listPresets();
+      case 'external-connected': return this.external.listConnected();
+      case 'external-connect': return this.external.connect(input);
+      case 'external-disconnect': this.external.disconnect(input?.provider); return this.external.listConnected();
       default: throw new Error('Unknown model library action.');
     }
   }
@@ -145,6 +166,10 @@ export class BrowserLma {
   }
 
   start(id, options) {
+    if (options.externalModel !== undefined || (options.desktopModel !== undefined && this.external.hasModel(options.desktopModel))) {
+      this.external.start(id, options);
+      return;
+    }
     if (options.desktopModel !== undefined) {
       this.desktop.start(id, options);
       return;
@@ -158,6 +183,7 @@ export class BrowserLma {
   }
 
   cancel(id) {
+    if (this.external.cancel(id)) return;
     if (this.desktop.cancel(id)) return;
     if (this.active?.id === id) {
       this.active.cancelled = true;

@@ -22,6 +22,10 @@
 .account-tabs button { padding: 9px 13px; border-radius: 6px; border: 1px solid transparent; }
 .account-tabs button[aria-pressed="true"] { border-color: var(--line); color: var(--text); background: var(--bg); }
 .account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; }
+.account-oauth { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line); }
+.account-github-btn { width: 100%; gap: 10px; }
+.account-github-box { margin-top: 16px; }
+.account-github-box .account-inline { margin-bottom: 10px; }
 .account-actions button { cursor: pointer; }
 .account-page button.account-button { background: transparent; color: var(--text); font-family: inherit; cursor: pointer; }
 .account-page button.account-button-primary { background: var(--lime); color: #0b0e11; }

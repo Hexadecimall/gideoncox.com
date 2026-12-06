@@ -51,7 +51,9 @@ export async function initAccount(root, {fetcher = globalThis.fetch, view = root
       if (profileName && document.activeElement !== profileName) profileName.value = account.display_name || '';
       const headingName = find('account-display-name');
       if (headingName) headingName.textContent = account.display_name || account.email.split('@')[0];
-      find('account-verified').textContent = account.verified ? 'Signed in across gideoncox.com' : 'Verify your email to use all account features.';
+      find('account-verified').textContent = account.verified
+        ? (account.github_login ? `Signed in across gideoncox.com · GitHub @${account.github_login}` : 'Signed in across gideoncox.com')
+        : 'Verify your email to use all account features.';
       find('resend-verification').hidden = account.verified;
       find('account-library').hidden = !account.verified;
     };
@@ -167,6 +169,32 @@ export async function initAccount(root, {fetcher = globalThis.fetch, view = root
         if (view?.siteAccount?.syncNow) await view.siteAccount.syncNow();
         else await client.syncRead();
       }, 'Account data synced.');
+    });
+    find('github-toggle')?.addEventListener('click', () => {
+      const box = find('github-token-box');
+      if (!box) return;
+      box.hidden = !box.hidden;
+      if (!box.hidden) {
+        box.scrollIntoView?.({block: 'nearest'});
+        find('github-token')?.focus?.();
+      }
+    });
+    find('github-token')?.addEventListener('keydown', event => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      find('github-signin')?.click?.();
+    });
+    find('github-signin')?.addEventListener('click', () => {
+      const tokenField = find('github-token');
+      if (!tokenField) return;
+      void action(async () => {
+        const value = tokenField.value;
+        try { await client.loginWithGitHubToken(value); }
+        finally { tokenField.value = ''; }
+        const box = find('github-token-box');
+        if (box) box.hidden = true;
+        notifyAuth();
+      }, 'Signed in with GitHub.', true);
     });
     find('account-forgot').addEventListener('submit', event => {
       event.preventDefault(); void action(() => client.forgot(find('forgot-email').value),

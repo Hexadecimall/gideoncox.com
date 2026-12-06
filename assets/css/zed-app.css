@@ -1,9 +1,58 @@
 :root { color-scheme: dark; color: #abb2bf; background: #282c34; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 * { box-sizing: border-box; }
 html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-body > canvas { display: block; position: absolute; top: var(--editor-top, 0px); left: 0; width: 100% !important; height: var(--editor-height, 100dvh) !important; outline: none; }
+body > canvas { display: block; position: absolute; top: calc(var(--editor-top, 0px) + var(--menubar-height, 0px)); left: 0; width: 100% !important; height: calc(var(--editor-height, 100dvh) - var(--menubar-height, 0px)) !important; outline: none; }
 #loading { position: absolute; z-index: 1; inset: 45% 20px auto; text-align: center; font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
+/* Native-style top main menu bar for Zed, GitHub, and External AI Providers. */
+.zed-menubar { position: fixed; top: var(--editor-top, 0px); left: 0; right: 0; height: var(--menubar-height, 32px); z-index: 40; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px; background: #21252b; border-bottom: 1px solid #181a1f; font-size: 12px; user-select: none; }
+.zed-menubar-left, .zed-menubar-right { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.zed-menu-wrap { position: relative; }
+.zed-menu-btn { height: 24px; padding: 0 9px; border: 0; border-radius: 4px; background: transparent; color: #abb2bf; font: inherit; cursor: pointer; display: inline-flex; align-items: center; }
+.zed-menu-btn:hover, .zed-menu-btn[aria-expanded=true] { background: #313640; color: #e0e4ec; }
+.zed-menu-brand { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; color: #c6f277; border: 1px solid #c6f27755; padding: 0 7px; }
+.zed-menu-popup { position: absolute; top: calc(100% + 4px); left: 0; min-width: 240px; padding: 5px; background: #21252b; border: 1px solid #3e4451; border-radius: 6px; box-shadow: 0 12px 36px #0009; z-index: 50; display: flex; flex-direction: column; gap: 2px; }
+.zed-menu-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 6px 10px; border: 0; border-radius: 4px; background: transparent; color: #d7dae0; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; }
+.zed-menu-item:hover { background: #2c313c; color: #fff; }
+.zed-menu-sep { border: 0; border-top: 1px solid #333842; margin: 4px 2px; }
+.zed-pill { height: 23px; padding: 0 9px; border: 1px solid #3e4451; border-radius: 4px; background: #282c34; color: #abb2bf; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zed-pill:hover { border-color: #61afef; color: #e0e4ec; }
+.zed-pill[data-connected=true], .zed-pill[data-signed-in=true] { border-color: #c6f27770; color: #c6f277; }
+.zed-pill-accent { border-color: #4b5263; color: #e0e4ec; }
+.zed-gh-avatar { width: 15px; height: 15px; border-radius: 50%; }
+.zed-gh-avatar-lg { width: 40px; height: 40px; border-radius: 50%; border: 1px solid #414754; }
+.zed-tool-dialog { width: min(560px, calc(100vw - 24px)); }
+.zed-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.zed-dialog-head h2 { margin: 0; }
+.zed-dialog-close { width: 28px; height: 28px; padding: 0 !important; font-size: 18px !important; line-height: 1; }
+.zed-dialog-body textarea { display: block; width: 100%; margin: 8px 0 12px; background: #21252b; border: 1px solid #414754; border-radius: 3px; padding: 8px; color: #abb2bf; font: 12px ui-monospace, monospace; resize: vertical; }
+.zed-muted { color: #858c98; font-size: 12px; line-height: 1.5; margin: 4px 0 10px; }
+.zed-muted a { color: #61afef; }
+.zed-muted code { color: #d7dae0; background: #21252b; padding: 1px 4px; border-radius: 3px; }
+.zed-check { display: flex !important; align-items: center; gap: 8px; margin: 8px 0 12px; color: #d7dae0 !important; cursor: pointer; }
+.zed-check input[type=checkbox] { width: auto !important; margin: 0 !important; accent-color: #c6f277; }
+.zed-btn-primary { background: #c6f277 !important; color: #181a1f !important; border-color: #c6f277 !important; font-weight: 600 !important; }
+.zed-btn-primary:hover { filter: brightness(1.06); }
+.zed-gh-profile { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid #3e4451; border-radius: 6px; background: #21252b; margin-bottom: 12px; }
+.zed-inline-row { display: flex; gap: 8px; align-items: flex-end; }
+.zed-inline-row > * { flex: 1; min-width: 0; }
+.zed-inline-row > button { flex: 0 0 auto; margin-bottom: 12px; }
+.zed-change-list, .zed-pr-list { display: flex; flex-direction: column; gap: 6px; max-height: 210px; overflow: auto; margin: 10px 0 14px; padding: 8px; border: 1px solid #333842; border-radius: 4px; background: #21252b; }
+.zed-change-row { margin: 2px 0 !important; }
+.zed-badge { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 3px; font: 700 10px ui-monospace, monospace; }
+.zed-badge-added { background: #98c37933; color: #98c379; }
+.zed-badge-modified { background: #e5c07b33; color: #e5c07b; }
+.zed-badge-deleted { background: #e06c7533; color: #e06c75; }
+.zed-pr-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px; border: 1px solid #333842; border-radius: 4px; background: #282c34; }
+.zed-pr-info { min-width: 0; flex: 1; }
+.zed-pr-info a { color: #e0e4ec; text-decoration: none; font-weight: 500; }
+.zed-pr-info a:hover { color: #c6f277; text-decoration: underline; }
+.zed-pr-actions { display: flex; gap: 6px; flex: none; }
+.zed-pr-create { margin-top: 10px; padding-top: 10px; border-top: 1px solid #333842; }
+.zed-pr-create summary { cursor: pointer; color: #c6f277; font-size: 12px; margin-bottom: 8px; }
+@media (max-width: 680px) {
+  .zed-pill { max-width: 110px; padding: 0 6px; }
+}
 /* These dialogs replace OS file pickers; all workspace chrome is rendered by Zed. */
 .browser-file-dialog { width: min(480px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow: auto; background: #282c34; color: #abb2bf; border: 1px solid #464c58; border-radius: 6px; padding: 20px; font-size: 13px; box-shadow: 0 16px 64px #0008; }
 .browser-file-dialog::backdrop { background: #0006; }

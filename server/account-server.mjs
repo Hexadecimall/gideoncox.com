@@ -121,6 +121,8 @@ export function createAccountStore(dbPath = ':memory:', { requireVerification = 
       display_name TEXT NOT NULL DEFAULT '',
       password_hash TEXT NOT NULL,
       verified INTEGER NOT NULL DEFAULT 1,
+      github_id TEXT UNIQUE,
+      github_login TEXT NOT NULL DEFAULT '',
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
@@ -173,10 +175,18 @@ export function createAccountStore(dbPath = ':memory:', { requireVerification = 
     );
   `);
 
+  const cols = db.prepare('PRAGMA table_info(accounts)').all().map(c => c.name);
+  if (!cols.includes('github_id')) db.exec("ALTER TABLE accounts ADD COLUMN github_id TEXT");
+  if (!cols.includes('github_login')) db.exec("ALTER TABLE accounts ADD COLUMN github_login TEXT NOT NULL DEFAULT ''");
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_github_id ON accounts(github_id) WHERE github_id IS NOT NULL');
+
   const q = {
     accountByEmail: db.prepare('SELECT * FROM accounts WHERE email = ?'),
     accountById: db.prepare('SELECT * FROM accounts WHERE id = ?'),
+    accountByGithubId: db.prepare('SELECT * FROM accounts WHERE github_id = ?'),
     insertAccount: db.prepare('INSERT INTO accounts (id, email, display_name, password_hash, verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+    insertGithubAccount: db.prepare('INSERT INTO accounts (id, email, display_name, password_hash, verified, github_id, github_login, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)'),
+    linkGithub: db.prepare('UPDATE accounts SET github_id = ?, github_login = ?, updated_at = ? WHERE id = ?'),
     updateProfile: db.prepare('UPDATE accounts SET display_name = ?, updated_at = ? WHERE id = ?'),
     updatePassword: db.prepare('UPDATE accounts SET password_hash = ?, updated_at = ? WHERE id = ?'),
     verifyAccount: db.prepare('UPDATE accounts SET verified = 1, updated_at = ? WHERE id = ?'),
@@ -184,7 +194,7 @@ export function createAccountStore(dbPath = ':memory:', { requireVerification = 
     insertSession: db.prepare('INSERT INTO sessions (token_hash, account_id, csrf_token, created_at, expires_at) VALUES (?, ?, ?, ?, ?)'),
     sessionByHash: db.prepare(`
       SELECT s.token_hash, s.account_id, s.csrf_token, s.expires_at,
-             a.id, a.email, a.display_name, a.verified
+             a.id, a.email, a.display_name, a.verified, a.github_login
       FROM sessions s
       JOIN accounts a ON a.id = s.account_id
       WHERE s.token_hash = ?
@@ -228,6 +238,7 @@ export function createAccountStore(dbPath = ':memory:', { requireVerification = 
         id: row.id,
         email: row.email,
         display_name: row.display_name || '',
+        github_login: row.github_login || '',
         verified: Boolean(row.verified),
       },
       csrf_token: row.csrf_token,
@@ -298,6 +309,35 @@ export function createAccountStore(dbPath = ':memory:', { requireVerification = 
 
     logout(rawToken) {
       if (rawToken && HEX64_RE.test(rawToken)) q.deleteSession.run(sha256Hex(rawToken));
+    },
+
+    async signInWithGitHubProfile({ githubId, login, name = '', email = '' }, linkAccountId = null) {
+      const ghId = String(githubId ?? '').trim();
+      const ghLogin = cleanDisplayName(String(login ?? '').replace(/[^A-Za-z0-9-]/g, ''));
+      if (!ghId || !ghLogin) return { status: 400, error: 'invalid_github_profile' };
+      const ts = now();
+
+      let account = q.accountByGithubId.get(ghId);
+      if (linkAccountId && (!account || account.id === linkAccountId)) {
+        q.linkGithub.run(ghId, ghLogin, ts, linkAccountId);
+        account = q.accountById.get(linkAccountId);
+      } else if (!account) {
+        const normalized = normalizeEmail(email) || `${ghLogin.toLowerCase()}@users.noreply.github.com`;
+        const byEmail = q.accountByEmail.get(normalized);
+        if (byEmail && !byEmail.github_id) {
+          q.linkGithub.run(ghId, ghLogin, ts, byEmail.id);
+          account = q.accountById.get(byEmail.id);
+        } else {
+          const id = `ac_${randomBytes(32).toString('hex')}`;
+          const finalEmail = byEmail ? `${ghLogin.toLowerCase()}+${ghId}@users.noreply.github.com` : normalized;
+          const displayName = cleanDisplayName(name || ghLogin);
+          const randomSecret = await hashPassword(randomBytes(32).toString('hex'));
+          q.insertGithubAccount.run(id, finalEmail, displayName, randomSecret, ghId, ghLogin, ts, ts);
+          account = q.accountById.get(id);
+        }
+      }
+      const { rawToken, session } = createSessionFor(account.id);
+      return { status: 200, rawToken, session };
     },
 
     async updateProfile(accountId, currentTokenHash, { display_name, current_password, new_password }) {
@@ -563,6 +603,9 @@ export function createAccountHandler(store, {
   secureCookies = false,
   rateLimitMax = 30,
   rateLimitWindowMs = 60_000,
+  githubFetcher = (...args) => globalThis.fetch(...args),
+  githubClientId = process.env.GITHUB_CLIENT_ID || '',
+  githubClientSecret = process.env.GITHUB_CLIENT_SECRET || '',
 } = {}) {
   const origins = new Set(allowedOrigins.filter(Boolean));
   const rateBuckets = new Map();
@@ -617,7 +660,64 @@ export function createAccountHandler(store, {
     const apiPath = stripPrefix(url.pathname);
     if (apiPath) {
       if (req.method === 'GET' && apiPath === '/v1/health') {
-        sendJson(res, 200, { ok: true }, cors);
+        sendJson(res, 200, { ok: true, github_oauth: Boolean(githubClientId && githubClientSecret) }, cors);
+        return;
+      }
+
+      if (req.method === 'GET' && apiPath === '/v1/account/github/start') {
+        if (!githubClientId || !githubClientSecret) {
+          sendJson(res, 501, { error: 'GitHub OAuth is not configured on this server; use token sign-in.' }, cors);
+          return;
+        }
+        const state = randomBytes(24).toString('hex');
+        const redirectUri = `${proto}://${host}${normalizedPrefix}/v1/account/github/callback`;
+        const authUrl = `https://github.com/login/oauth/authorize?client_id=${encodeURIComponent(githubClientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=read:user%20repo&state=${state}`;
+        res.writeHead(302, {
+          Location: authUrl,
+          'Set-Cookie': `gc_gh_state=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${isSecure ? '; Secure' : ''}`,
+        });
+        res.end();
+        return;
+      }
+
+      if (req.method === 'GET' && apiPath === '/v1/account/github/callback') {
+        const code = url.searchParams.get('code') || '';
+        const state = url.searchParams.get('state') || '';
+        const cookies = parseCookies(req.headers.cookie);
+        if (!githubClientId || !githubClientSecret || !code || !state || !safeEqualHex(state, cookies.get('gc_gh_state') || '')) {
+          res.writeHead(302, { Location: '/account/' });
+          res.end();
+          return;
+        }
+        try {
+          const tokenRes = await githubFetcher('https://github.com/login/oauth/access_token', {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ client_id: githubClientId, client_secret: githubClientSecret, code }),
+          });
+          const tokenData = await tokenRes.json();
+          if (!tokenData?.access_token) throw new Error('No access token');
+          const userRes = await githubFetcher('https://api.github.com/user', {
+            headers: { Authorization: `Bearer ${tokenData.access_token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+          });
+          const profile = await userRes.json();
+          const active = store.getSession(cookies.get(COOKIE_NAME) || '');
+          const result = await store.signInWithGitHubProfile({
+            githubId: profile.id, login: profile.login, name: profile.name || '', email: profile.email || '',
+          }, active?.row.id ?? null);
+          if (result.status !== 200) throw new Error('Sign-in failed');
+          res.writeHead(302, {
+            Location: '/account/',
+            'Set-Cookie': [
+              sessionCookie(result.rawToken, { secure: isSecure }),
+              `gc_gh_state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${isSecure ? '; Secure' : ''}`,
+            ],
+          });
+          res.end();
+        } catch {
+          res.writeHead(302, { Location: '/account/' });
+          res.end();
+        }
         return;
       }
 
@@ -688,6 +788,46 @@ export function createAccountHandler(store, {
 
       if (op === 'login') {
         const result = await store.login({ email: body.email, password: body.password });
+        if (result.status !== 200) {
+          sendJson(res, result.status, { error: result.error }, cors);
+          return;
+        }
+        sendJson(res, 200, result.session, {
+          ...cors,
+          'Set-Cookie': sessionCookie(result.rawToken, { secure: isSecure }),
+        });
+        return;
+      }
+
+      if (op === 'github/token') {
+        const ghToken = typeof body.token === 'string' ? body.token.trim() : '';
+        if (!ghToken || ghToken.length < 10 || /\s/.test(ghToken)) {
+          sendJson(res, 400, { error: 'invalid_token' }, cors);
+          return;
+        }
+        let profile;
+        try {
+          const ghRes = await githubFetcher('https://api.github.com/user', {
+            headers: {
+              Authorization: `Bearer ${ghToken}`,
+              Accept: 'application/vnd.github+json',
+              'X-GitHub-Api-Version': '2022-11-28',
+              'User-Agent': 'gideoncox-account-server',
+            },
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (!ghRes.ok) { sendJson(res, 401, { error: 'invalid_github_token' }, cors); return; }
+          profile = await ghRes.json();
+        } catch {
+          sendJson(res, 502, { error: 'github_unreachable' }, cors);
+          return;
+        }
+        const result = await store.signInWithGitHubProfile({
+          githubId: profile?.id,
+          login: profile?.login,
+          name: profile?.name || '',
+          email: profile?.email || '',
+        }, active?.row.id ?? null);
         if (result.status !== 200) {
           sendJson(res, result.status, { error: result.error }, cors);
           return;
