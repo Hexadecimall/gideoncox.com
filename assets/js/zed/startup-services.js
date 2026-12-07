@@ -7,7 +7,8 @@ import { BrowserRust } from './browser-rust.js?v=related-1';
 import { BrowserRunBridge } from './browser-run.js?v=cargo-rustc-1';
 import { BrowserGit } from './browser-git.js?v=git-index-batch-1';
 import { openBrowserDatabase } from './browser-database.js?v=history-1';
-import { installGitHubBridge } from './github-bridge.js?v=gh-native-1';
+import { installGitHubBridge } from './github-bridge.js?v=gh-native-2';
+import { installBrowserAuth } from './browser-auth.js?v=zed-oauth-1';
 
 async function prepareDatabase(notify) {
   try {
@@ -47,6 +48,7 @@ export async function prepareEditorServices(zed, notifyDatabase) {
     host.restoreLocalFolder().catch(() => undefined),
     prepareDatabase(notifyDatabase),
     prepareLma(zed),
+    installBrowserAuth(zed),
   ]);
   globalThis.zedInitialFolder = folder;
   installGitHubBridge(zed);

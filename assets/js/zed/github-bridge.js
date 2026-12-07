@@ -1,4 +1,5 @@
 import { GitHubClient, parseRepoSpec } from './github-client.js?v=gh-native-1';
+import { consumeGitHubHashFragment } from './browser-auth.js?v=zed-oauth-1';
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -193,11 +194,27 @@ export function installGitHubBridge(zed) {
         return;
       }
 
+      const oauthUrl = globalThis.zedBrowserAuth?.githubOAuthAvailable?.()
+        ? globalThis.zedBrowserAuth.githubOAuthStartUrl()
+        : '';
+      const oauthSection = oauthUrl
+        ? el('div', { class: 'zed-gh-profile' },
+          el('div', { style: 'flex:1' },
+            el('strong', { text: 'Sign in with GitHub OAuth' }),
+            el('div', { class: 'zed-muted', text: 'Uses your Cloudflare Worker OAuth app — no manual token needed.' })),
+          el('button', {
+            type: 'button',
+            class: 'zed-btn-primary',
+            onclick: () => { location.assign(oauthUrl); },
+          }, 'Continue with GitHub'))
+        : null;
+
       const intro = el('p', { class: 'zed-muted' },
-        'Paste a GitHub Personal Access Token (classic ', el('code', { text: 'repo' }), ' or fine-grained Contents + Pull Requests). ',
+        oauthUrl ? 'Or paste a GitHub Personal Access Token (' : 'Paste a GitHub Personal Access Token (classic ',
+        el('code', { text: 'repo' }), ' or fine-grained Contents + Pull Requests). ',
         el('a', { href: 'https://github.com/settings/tokens/new?description=gideoncox.com+Zed&scopes=repo,read:user', target: '_blank', rel: 'noopener noreferrer' }, 'Create token on GitHub ↗'));
       const tokenInput = el('input', { type: 'password', autocomplete: 'off', placeholder: 'ghp_... or github_pat_...' });
-      const signInBtn = el('button', { type: 'submit', class: 'zed-btn-primary' }, 'Sign in with GitHub');
+      const signInBtn = el('button', { type: 'submit', class: oauthUrl ? '' : 'zed-btn-primary' }, 'Sign in with Token');
       const form = el('form', {
         onsubmit: async event => {
           event.preventDefault();
@@ -221,6 +238,7 @@ export function installGitHubBridge(zed) {
           }
         },
       },
+      oauthSection,
       intro,
       el('label', {}, 'GitHub Personal Access Token', tokenInput),
       err,
@@ -725,5 +743,17 @@ export function installGitHubBridge(zed) {
     fetchFromZed,
   };
   globalThis.zedGitHub = api;
+
+  const hashAuth = consumeGitHubHashFragment();
+  if (hashAuth?.token) {
+    github.signInWithToken(hashAuth.token)
+      .then(user => {
+        syncAuthToZed();
+        notify(`Signed in to GitHub as @${user.login}.`);
+      })
+      .catch(error => notify(error?.message || 'GitHub OAuth sign-in failed.'));
+  } else if (hashAuth?.error) {
+    notify(`GitHub OAuth error: ${hashAuth.error}`);
+  }
   return api;
 }
