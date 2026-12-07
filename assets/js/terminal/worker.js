@@ -1,4 +1,4 @@
-import { Interrupted, Shell } from './shell.js?v=cargo-rustc-1';
+import { Interrupted, Shell } from './shell.js?v=gh-cli-1';
 import { projectChannel } from './project-ipc.js?v=1';
 import { pack, unpack } from './wasm.js?v=project-fs-1';
 
@@ -158,7 +158,7 @@ async function handle(message) {
       const prefix = message.prefix;
       const builtins = 'help pwd cd ls mkdir touch cat cp mv rm rmdir edit echo printf grep head tail wc sort uniq seq export unset alias unalias env true false test clear source ark'.split(' ');
       value = shell.glob(prefix + '*');
-      if (message.browserTasks && localProject) builtins.push('cargo', 'python', 'python3');
+      if (message.browserTasks && localProject) builtins.push('cargo', 'gh', 'git', 'python', 'python3');
       if (message.command) value = [...new Set([...builtins.filter(name => name.startsWith(prefix)), ...value])].sort();
     } else throw new Error('Unknown terminal request');
     if (changed && !localProject) {

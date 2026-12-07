@@ -88,6 +88,8 @@ export class Shell {
   }
 
   browserProgram(command, args) {
+    if (command === 'git') return { git: { args } };
+    if (command === 'gh') return { gh: { args } };
     const wasiPath = command.includes('/') && command.endsWith('.wasm');
     if (wasiPath) {
       const [script] = this.files.request('resolve', command);

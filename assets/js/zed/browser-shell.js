@@ -2,7 +2,7 @@ import { LineBuffer } from '../terminal/line-buffer.js';
 import { joinBytes } from './lsp-stream.js';
 import { isBrowserProject } from './paths.js';
 
-const WORKER = '/editor/runtime/ark/worker.js?v=cargo-rustc-1';
+const WORKER = '/editor/runtime/ark/worker.js?v=gh-cli-1';
 const SESSION_PREFIX = 'browser-shell:';
 const LINE_LIMIT = 16_384;
 const encoder = new TextEncoder();
@@ -160,7 +160,7 @@ class BrowserShellProcess {
     if (this.interrupt) Atomics.store(this.interrupt, 0, 0);
     try {
       const result = await this.request('run', {
-        source, interrupt: this.interrupt?.buffer, browserTasks: Boolean(this.browser && this.mount),
+        source, interrupt: this.interrupt?.buffer, browserTasks: Boolean((this.browser || this.project) && this.mount),
       });
       if (this.oneShot && result.incomplete) {
         this.append('Incomplete shell command.\r\n');
@@ -188,16 +188,47 @@ class BrowserShellProcess {
     }
   }
 
-  async projectStep({ output, cwd, environment, cargo, python, wasi }) {
+  async projectStep({ output, cwd, environment, cargo, python, wasi, git, gh }) {
     if (output) {
       await this.showOutput(output);
       return output.code;
     }
     this.cwd = cwd;
+    if (git || gh) return this.runBrowserCli(git ? 'git' : 'gh', (git ?? gh).args, cwd);
+    if (!this.browser) {
+      this.append(lineEndings('Browser task runtime is unavailable.\n'));
+      return 1;
+    }
     if (cargo) return this.runTask(() => this.openCargo({ ...cargo, environment }));
     return this.runTask(() => this.browser.openProjectProgram(python ? 'browser-python' : 'browser-wasi', {
       root: this.mount.root, cwd, environment, ...(python ?? wasi),
     }));
+  }
+
+  async runBrowserCli(kind, args, cwd) {
+    const emitOut = text => {
+      if (!text || this.exitCode !== null) return;
+      this.partialLine = !text.endsWith('\n');
+      this.append(lineEndings(text));
+    };
+    const emitErr = text => {
+      if (!text || this.exitCode !== null) return;
+      this.partialLine = !text.endsWith('\n');
+      this.append(`\x1b[31m${lineEndings(text)}\x1b[0m`);
+    };
+    try {
+      const root = this.mount?.root ?? '/home/web';
+      const { createProjectFsAdapter, runBrowserGitCli } = await import('./browser-cli-git.js?v=gh-cli-1');
+      const fs = createProjectFsAdapter(this.project, root);
+      if (kind === 'git') {
+        return await runBrowserGitCli({ args, cwd, root, fs, stdout: emitOut, stderr: emitErr });
+      }
+      const { runBrowserGhCli } = await import('./browser-cli-gh.js?v=gh-cli-1');
+      return await runBrowserGhCli({ args, cwd, root, fs, stdout: emitOut, stderr: emitErr });
+    } catch (error) {
+      emitErr(`${error?.message || error}\n`);
+      return 1;
+    }
   }
 
   async showOutput(result) {
@@ -278,7 +309,7 @@ class BrowserShellProcess {
     if (/["'\\]/.test(token)) return;
     const start = text.length - token.length;
     const matches = await this.request('complete', {
-      prefix: token, command: start === 0, browserTasks: Boolean(this.browser && this.mount),
+      prefix: token, command: start === 0, browserTasks: Boolean((this.browser || this.project) && this.mount),
     });
     if (this.line.text !== text) return;
     if (matches.length === 1) this.line.replace(text.slice(0, start) + matches[0].replace(/([\s'"\\$;|&()<>])/g, '\\$1'));
