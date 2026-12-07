@@ -32,6 +32,14 @@ test('GitHubClient signs in, clones, forks, diffs, commits, pushes, and manages 
   const oldSha = await gitBlobSha(oldBytes);
 
   const fetcher = async (url, options = {}) => {
+    if (url === 'https://raw.githubusercontent.com/octocat/demo/commit-1/README.md') {
+      calls.push({ method: 'GET', path: url, body: null });
+      return new Response(helloBytes);
+    }
+    if (url === 'https://raw.githubusercontent.com/octocat/demo/commit-1/old.txt') {
+      calls.push({ method: 'GET', path: url, body: null });
+      return new Response(oldBytes);
+    }
     const path = url.replace('https://api.github.com', '');
     calls.push({ method: options.method || 'GET', path, body: options.body ? JSON.parse(options.body) : null });
     if (path === '/user') {
@@ -109,6 +117,11 @@ test('GitHubClient signs in, clones, forks, diffs, commits, pushes, and manages 
   });
   assert.equal(cloned.count, 2);
   assert.equal(new TextDecoder().decode(vfs.get('/home/web/demo/README.md')), 'hello\n');
+  assert.equal(
+    calls.filter(c => c.method === 'GET' && c.path.includes('/git/blobs/')).length,
+    0,
+    'public clone should download files via raw.githubusercontent.com without spending API quota per file',
+  );
 
   // Modify README.md, add new.js, delete old.txt
   vfs.set('/home/web/demo/README.md', new TextEncoder().encode('hello world\n'));

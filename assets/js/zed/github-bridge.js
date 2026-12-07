@@ -1,4 +1,4 @@
-import { GitHubClient, parseRepoSpec } from './github-client.js?v=gh-native-1';
+import { GitHubClient, parseRepoSpec } from './github-client.js?v=gh-raw-1';
 import { consumeGitHubHashFragment } from './browser-auth.js?v=zed-oauth-1';
 
 function el(tag, props = {}, ...children) {

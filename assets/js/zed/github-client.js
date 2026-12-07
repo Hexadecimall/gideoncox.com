@@ -88,8 +88,15 @@ export class GitHubClient {
     if (response.status === 204) return null;
     const data = await response.json().catch(() => null);
     if (!response.ok) {
-      const msg = data?.message || `GitHub returned HTTP ${response.status}.`;
+      let msg = data?.message || `GitHub returned HTTP ${response.status}.`;
       const detail = Array.isArray(data?.errors) && data.errors[0]?.message ? ` (${data.errors[0].message})` : '';
+      if (response.status === 403 && (response.headers?.get?.('x-ratelimit-remaining') === '0' || /rate limit/i.test(msg))) {
+        const resetSec = Number(response.headers?.get?.('x-ratelimit-reset') || 0);
+        const resetText = resetSec ? ` Resets at ${new Date(resetSec * 1000).toLocaleTimeString()}.` : '';
+        msg = token
+          ? `GitHub API rate limit reached.${resetText}`
+          : `GitHub unauthenticated API rate limit reached (60 req/hr).${resetText} Sign in with GitHub (GitHub → Sign in with GitHub…) for 5,000 req/hr.`;
+      }
       const err = new Error(msg + detail);
       err.status = response.status;
       throw err;
@@ -195,8 +202,30 @@ export class GitHubClient {
     };
   }
 
+  async downloadBlob({ owner, repo, commitSha, entry, isPrivate = false }) {
+    if (!isPrivate && commitSha) {
+      const encodedPath = entry.path.split('/').map(encodeURIComponent).join('/');
+      const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(commitSha)}/${encodedPath}`;
+      try {
+        const res = await this.fetcher(rawUrl, {
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (res.ok) {
+          return new Uint8Array(await res.arrayBuffer());
+        }
+      } catch { /* fall back to GitHub blobs API */ }
+    }
+    const blob = await this.api(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs/${entry.sha}`);
+    return blob.encoding === 'base64'
+      ? base64ToBytes(blob.content)
+      : new TextEncoder().encode(blob.content ?? '');
+  }
+
   async cloneRepo({ owner, repo, branch, writeFile, onProgress = () => {} }) {
     const info = await this.getRepo(owner, repo);
+    const isPrivate = Boolean(info.private);
     const targetBranch = branch || info.default_branch || 'main';
     const ref = await this.api(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/${encodeURIComponent(targetBranch)}`);
     const commitSha = ref.object.sha;
@@ -219,10 +248,7 @@ export class GitHubClient {
     await Promise.all(Array.from({ length: workerCount }, async () => {
       while (queue.length) {
         const entry = queue.shift();
-        const blob = await this.api(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs/${entry.sha}`);
-        const bytes = blob.encoding === 'base64'
-          ? base64ToBytes(blob.content)
-          : new TextEncoder().encode(blob.content ?? '');
+        const bytes = await this.downloadBlob({ owner, repo, commitSha, entry, isPrivate });
         await writeFile(`${root}/${entry.path}`, bytes);
         files[entry.path] = entry.sha;
         done++;
@@ -233,6 +259,7 @@ export class GitHubClient {
     const workspace = this.saveWorkspace({
       owner,
       repo,
+      isPrivate,
       branch: targetBranch,
       defaultBranch: info.default_branch || 'main',
       commitSha,
@@ -376,15 +403,13 @@ export class GitHubClient {
     }
 
     let updated = 0;
+    const isPrivate = Boolean(workspace.isPrivate);
     const queue = [...toDownload];
     const workerCount = Math.min(6, Math.max(1, queue.length));
     await Promise.all(Array.from({ length: workerCount }, async () => {
       while (queue.length) {
         const entry = queue.shift();
-        const blob = await this.api(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs/${entry.sha}`);
-        const bytes = blob.encoding === 'base64'
-          ? base64ToBytes(blob.content)
-          : new TextEncoder().encode(blob.content ?? '');
+        const bytes = await this.downloadBlob({ owner, repo, commitSha, entry, isPrivate });
         await writeFile(`${workspace.root}/${entry.path}`, bytes);
         updated++;
         onProgress(updated, toDownload.length, entry.path);
