@@ -1,19 +1,15 @@
 
-export async function restore_model() {
-  const runtime = globalThis.zedLma;
-  if (!runtime) return;
-  const selected = await runtime.restoreModel();
-  const library = await runtime.manage('library').catch(() => []);
-  return JSON.stringify({ selected, library });
+const trustKey = 'zed.worktree-trust.v1';
+export function browserTrustedPaths() {
+    try { return localStorage.getItem(trustKey) ?? '[]'; } catch { return '[]'; }
 }
-export async function manage_models(operation, input, progress) {
-  const runtime = globalThis.zedLma;
-  if (!runtime) throw new Error('Browser LMA is unavailable.');
-  return JSON.stringify(await runtime.manage(operation, JSON.parse(input), progress));
+export function saveBrowserTrustedPaths(value) {
+    try {
+        const paths = new Set([...JSON.parse(browserTrustedPaths()), ...JSON.parse(value)]);
+        localStorage.setItem(trustKey, JSON.stringify([...paths]));
+    } catch { /* An unavailable store does not affect the current session. */ }
 }
-export function start_completion(id, options) {
-  const runtime = globalThis.zedLma;
-  if (!runtime) throw new Error('Browser LMA is unavailable.');
-  runtime.start(id, JSON.parse(options));
+export function clearBrowserTrustedPaths() {
+    try { localStorage.removeItem(trustKey); return true; } catch { return false; }
 }
-export function cancel_completion(id) { globalThis.zedLma?.cancel(id); }
+export function restoredBrowserFolder() { return globalThis.zedInitialFolder ?? null; }

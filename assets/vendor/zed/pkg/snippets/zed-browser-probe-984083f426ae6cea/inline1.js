@@ -1,15 +1,15 @@
 
-const trustKey = 'zed.worktree-trust.v1';
-export function browserTrustedPaths() {
-    try { return localStorage.getItem(trustKey) ?? '[]'; } catch { return '[]'; }
+export function disconnectLocalProject() { globalThis.zedHost?.disconnect().catch(error => console.error(error)); }
+export function githubCurrentUserJson() { return globalThis.zedGitHub?.currentUserJson?.() || ''; }
+export function githubAction(name) {
+  const gh = globalThis.zedGitHub;
+  if (!gh) return;
+  if (name === 'signin') gh.openSignInDialog();
+  else if (name === 'signout') gh.signOut();
+  else if (name === 'clone') gh.openCloneDialog();
+  else if (name === 'fork') gh.openForkDialog();
+  else if (name === 'commit') gh.openCommitPushDialog();
+  else if (name === 'prs') gh.openPullRequestsDialog();
+  else if (name === 'create_pr') gh.openPullRequestsDialog('', true);
+  else if (name === 'close') gh.openCloseRepoDialog();
 }
-export function saveBrowserTrustedPaths(value) {
-    try {
-        const paths = new Set([...JSON.parse(browserTrustedPaths()), ...JSON.parse(value)]);
-        localStorage.setItem(trustKey, JSON.stringify([...paths]));
-    } catch { /* An unavailable store does not affect the current session. */ }
-}
-export function clearBrowserTrustedPaths() {
-    try { localStorage.removeItem(trustKey); return true; } catch { return false; }
-}
-export function restoredBrowserFolder() { return globalThis.zedInitialFolder ?? null; }

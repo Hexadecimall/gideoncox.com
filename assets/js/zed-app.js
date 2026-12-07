@@ -3,7 +3,7 @@ import { editorWasmResponse } from './zed/wasm-cache.js?v=4';
 
 const loading = document.querySelector('#loading');
 const progress = document.querySelector('#startup-progress');
-const build = '7075f94adeb5';
+const build = 'da6453b2b66c';
 const gzip = true;
 const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -71,7 +71,7 @@ async function prepareRuntime(notifyDatabase) {
   } catch { /* Offline or disabled accounts keep Zed starting normally. */ }
   const [zed, { prepareEditorServices }] = await Promise.all([
     import(`/assets/vendor/zed/pkg/zed_browser_probe.js?v=${build}`),
-    import('./zed/startup-services.js?v=gh-menu-1'),
+    import('./zed/startup-services.js?v=gh-native-1'),
   ]);
   await prepareEditorServices(zed, notifyDatabase);
   return zed;
@@ -99,6 +99,7 @@ async function start() {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   readyZed = zed;
+  globalThis.zedGitHub?.syncAuthToZed?.();
   loading.hidden = true;
   if (databaseNotice) zed.show_database_notice(databaseNotice);
   window.addEventListener('beforeunload', event => {

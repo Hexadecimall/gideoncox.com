@@ -7,7 +7,7 @@ import { BrowserRust } from './browser-rust.js?v=related-1';
 import { BrowserRunBridge } from './browser-run.js?v=cargo-rustc-1';
 import { BrowserGit } from './browser-git.js?v=git-index-batch-1';
 import { openBrowserDatabase } from './browser-database.js?v=history-1';
-import { installMainMenu } from './main-menu.js?v=gh-menu-1';
+import { installGitHubBridge } from './github-bridge.js?v=gh-native-1';
 
 async function prepareDatabase(notify) {
   try {
@@ -49,5 +49,5 @@ export async function prepareEditorServices(zed, notifyDatabase) {
     prepareLma(zed),
   ]);
   globalThis.zedInitialFolder = folder;
-  installMainMenu(zed, host);
+  installGitHubBridge(zed);
 }

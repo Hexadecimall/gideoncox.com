@@ -136,6 +136,18 @@ test('GitHubClient signs in, clones, forks, diffs, commits, pushes, and manages 
   const treeCall = calls.find(c => c.path === '/repos/octocat/demo/git/trees' && c.method === 'POST');
   assert.equal(treeCall.body.tree.find(e => e.path === 'old.txt').sha, null);
 
+  // Fetch & Pull
+  const fetched = await gh.fetchRemote({ owner: 'octocat', repo: 'demo', branch: 'main' });
+  assert.equal(fetched.commitSha, 'commit-1');
+  const pulled = await gh.pullRepo({
+    workspace: pushed.workspace,
+    branch: 'main',
+    writeFile: async (path, bytes) => vfs.set(path, bytes),
+    deleteFile: async path => vfs.delete(path),
+  });
+  assert.equal(pulled.upToDate, false);
+  assert.equal(pulled.workspace.branch, 'main');
+
   // Pull Requests: create, list, merge, close
   const pr = await gh.createPullRequest({ owner: 'octocat', repo: 'demo', title: 'Add feature', head: 'feat-1', base: 'main' });
   assert.equal(pr.number, 7);

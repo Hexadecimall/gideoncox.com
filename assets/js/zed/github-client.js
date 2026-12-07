@@ -273,7 +273,7 @@ export class GitHubClient {
     return { added, modified, deleted, all: [...modified, ...added, ...deleted] };
   }
 
-  async commitAndPush({ workspace, message, changes, newBranch = '' }) {
+  async commitAndPush({ workspace, message, changes, newBranch = '', force = false }) {
     if (!this.token) throw new Error('Sign in with GitHub to commit and push.');
     const commitMsg = String(message ?? '').trim();
     if (!commitMsg) throw new Error('Enter a commit message.');
@@ -316,7 +316,7 @@ export class GitHubClient {
     } else {
       await this.api(`/repos/${ownerEnc}/${repoEnc}/git/refs/heads/${encodeURIComponent(targetBranch)}`, {
         method: 'PATCH',
-        body: { sha: commit.sha, force: false },
+        body: { sha: commit.sha, force: Boolean(force) },
       });
     }
 
@@ -333,6 +333,82 @@ export class GitHubClient {
       branch: targetBranch,
       url: `https://github.com/${workspace.owner}/${workspace.repo}/commit/${commit.sha}`,
     };
+  }
+
+  async fetchRemote({ owner, repo, branch = '' }) {
+    const info = await this.getRepo(owner, repo);
+    const targetBranch = branch || info.default_branch || 'main';
+    const ref = await this.api(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/${encodeURIComponent(targetBranch)}`);
+    return {
+      owner,
+      repo,
+      branch: targetBranch,
+      commitSha: ref.object.sha,
+      defaultBranch: info.default_branch || 'main',
+    };
+  }
+
+  async pullRepo({ workspace, branch = '', writeFile, deleteFile = null, onProgress = () => {} }) {
+    const owner = workspace.owner;
+    const repo = workspace.repo;
+    const targetBranch = branch || workspace.branch || workspace.defaultBranch || 'main';
+    const ref = await this.api(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/${encodeURIComponent(targetBranch)}`);
+    const commitSha = ref.object.sha;
+    if (commitSha === workspace.commitSha && targetBranch === workspace.branch) {
+      return { workspace, updated: 0, deleted: 0, upToDate: true };
+    }
+    const commit = await this.api(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/commits/${commitSha}`);
+    const treeSha = commit.tree.sha;
+    const treeResp = await this.api(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${treeSha}?recursive=1`);
+    const blobs = (treeResp.tree ?? []).filter(entry =>
+      entry.type === 'blob' && typeof entry.path === 'string' && !entry.path.startsWith('.git/')
+      && !entry.path.split('/').some(seg => !seg || seg === '.' || seg === '..')
+    );
+
+    const nextFiles = {};
+    const toDownload = [];
+    for (const entry of blobs.slice(0, MAX_CLONE_FILES)) {
+      if ((entry.size ?? 0) > MAX_BLOB_BYTES) continue;
+      nextFiles[entry.path] = entry.sha;
+      if (workspace.files?.[entry.path] !== entry.sha) {
+        toDownload.push(entry);
+      }
+    }
+
+    let updated = 0;
+    const queue = [...toDownload];
+    const workerCount = Math.min(6, Math.max(1, queue.length));
+    await Promise.all(Array.from({ length: workerCount }, async () => {
+      while (queue.length) {
+        const entry = queue.shift();
+        const blob = await this.api(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs/${entry.sha}`);
+        const bytes = blob.encoding === 'base64'
+          ? base64ToBytes(blob.content)
+          : new TextEncoder().encode(blob.content ?? '');
+        await writeFile(`${workspace.root}/${entry.path}`, bytes);
+        updated++;
+        onProgress(updated, toDownload.length, entry.path);
+      }
+    }));
+
+    let deleted = 0;
+    if (deleteFile) {
+      for (const oldPath of Object.keys(workspace.files ?? {})) {
+        if (!Object.hasOwn(nextFiles, oldPath)) {
+          await deleteFile(`${workspace.root}/${oldPath}`);
+          deleted++;
+        }
+      }
+    }
+
+    const saved = this.saveWorkspace({
+      ...workspace,
+      branch: targetBranch,
+      commitSha,
+      treeSha,
+      files: nextFiles,
+    });
+    return { workspace: saved, updated, deleted, upToDate: false };
   }
 
   async listPullRequests(owner, repo, state = 'open') {

@@ -21,6 +21,8 @@ export function set_file_path(path: string): string;
 
 export function set_font_size(size: number): void;
 
+export function set_github_auth(login?: string | null, avatar_url?: string | null): void;
+
 export function show_database_notice(message: string): void;
 
 export function start(): void;
@@ -53,7 +55,6 @@ export interface InitOutput {
     readonly malloc: (a: number) => number;
     readonly realloc: (a: number, b: number) => number;
     readonly wasm_thread_entry_point: (a: number) => void;
-    readonly terminal_project_fs: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly editor_text: (a: number) => void;
     readonly list_browser_paths: () => number;
     readonly list_files: () => number;
@@ -64,11 +65,13 @@ export interface InitOutput {
     readonly set_editor_text: (a: number, b: number, c: number) => void;
     readonly set_file_path: (a: number, b: number, c: number) => void;
     readonly set_font_size: (a: number, b: number) => void;
+    readonly set_github_auth: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly show_database_notice: (a: number, b: number, c: number) => void;
     readonly start: () => void;
     readonly workspace_has_dirty_buffers: () => number;
     readonly workspace_ready: () => number;
     readonly write_browser_file: (a: number, b: number, c: number, d: number) => number;
+    readonly terminal_project_fs: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly rust_zstd_wasm_shim_calloc: (a: number, b: number) => number;
     readonly rust_zstd_wasm_shim_free: (a: number) => void;
     readonly rust_zstd_wasm_shim_malloc: (a: number) => number;
@@ -97,17 +100,17 @@ export interface InitOutput {
     readonly iswpunct: (a: number) => number;
     readonly iswupper: (a: number) => number;
     readonly iswxdigit: (a: number) => number;
-    readonly __wasm_bindgen_func_elem_180842: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly __wasm_bindgen_func_elem_71793: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_71810: (a: number, b: number, c: number, d: number) => void;
-    readonly __wasm_bindgen_func_elem_166536: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_68806: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_176930: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_166536_5: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_68806_6: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_164907: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_65516: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_68809: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_182588: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly __wasm_bindgen_func_elem_71822: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_71839: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_166584: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_68835: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_176978: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_166584_5: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_68835_6: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_164955: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_65545: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_68838: (a: number, b: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number) => void;

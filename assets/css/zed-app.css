@@ -1,25 +1,10 @@
 :root { color-scheme: dark; color: #abb2bf; background: #282c34; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 * { box-sizing: border-box; }
 html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-body > canvas { display: block; position: absolute; top: calc(var(--editor-top, 0px) + var(--menubar-height, 0px)); left: 0; width: 100% !important; height: calc(var(--editor-height, 100dvh) - var(--menubar-height, 0px)) !important; outline: none; }
+body > canvas { display: block; position: absolute; top: var(--editor-top, 0px); left: 0; width: 100% !important; height: var(--editor-height, 100dvh) !important; outline: none; }
 #loading { position: absolute; z-index: 1; inset: 45% 20px auto; text-align: center; font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
-/* Native-style top main menu bar for Zed, GitHub, and External AI Providers. */
-.zed-menubar { position: fixed; top: var(--editor-top, 0px); left: 0; right: 0; height: var(--menubar-height, 32px); z-index: 40; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px; background: #21252b; border-bottom: 1px solid #181a1f; font-size: 12px; user-select: none; }
-.zed-menubar-left, .zed-menubar-right { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.zed-menu-wrap { position: relative; }
-.zed-menu-btn { height: 24px; padding: 0 9px; border: 0; border-radius: 4px; background: transparent; color: #abb2bf; font: inherit; cursor: pointer; display: inline-flex; align-items: center; }
-.zed-menu-btn:hover, .zed-menu-btn[aria-expanded=true] { background: #313640; color: #e0e4ec; }
-.zed-menu-brand { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; color: #c6f277; border: 1px solid #c6f27755; padding: 0 7px; }
-.zed-menu-popup { position: absolute; top: calc(100% + 4px); left: 0; min-width: 240px; padding: 5px; background: #21252b; border: 1px solid #3e4451; border-radius: 6px; box-shadow: 0 12px 36px #0009; z-index: 50; display: flex; flex-direction: column; gap: 2px; }
-.zed-menu-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 6px 10px; border: 0; border-radius: 4px; background: transparent; color: #d7dae0; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; }
-.zed-menu-item:hover { background: #2c313c; color: #fff; }
-.zed-menu-sep { border: 0; border-top: 1px solid #333842; margin: 4px 2px; }
-.zed-pill { height: 23px; padding: 0 9px; border: 1px solid #3e4451; border-radius: 4px; background: #282c34; color: #abb2bf; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.zed-pill:hover { border-color: #61afef; color: #e0e4ec; }
-.zed-pill[data-connected=true], .zed-pill[data-signed-in=true] { border-color: #c6f27770; color: #c6f277; }
-.zed-pill-accent { border-color: #4b5263; color: #e0e4ec; }
-.zed-gh-avatar { width: 15px; height: 15px; border-radius: 50%; }
+/* On-demand GitHub modal dialogs invoked from Zed's native title bar, menus, and Git panel. */
 .zed-gh-avatar-lg { width: 40px; height: 40px; border-radius: 50%; border: 1px solid #414754; }
 .zed-tool-dialog { width: min(560px, calc(100vw - 24px)); }
 .zed-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
@@ -50,9 +35,6 @@ body > canvas { display: block; position: absolute; top: calc(var(--editor-top, 
 .zed-pr-actions { display: flex; gap: 6px; flex: none; }
 .zed-pr-create { margin-top: 10px; padding-top: 10px; border-top: 1px solid #333842; }
 .zed-pr-create summary { cursor: pointer; color: #c6f277; font-size: 12px; margin-bottom: 8px; }
-@media (max-width: 680px) {
-  .zed-pill { max-width: 110px; padding: 0 6px; }
-}
 /* These dialogs replace OS file pickers; all workspace chrome is rendered by Zed. */
 .browser-file-dialog { width: min(480px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow: auto; background: #282c34; color: #abb2bf; border: 1px solid #464c58; border-radius: 6px; padding: 20px; font-size: 13px; box-shadow: 0 16px 64px #0008; }
 .browser-file-dialog::backdrop { background: #0006; }
