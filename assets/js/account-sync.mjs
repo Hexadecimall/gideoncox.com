@@ -222,8 +222,6 @@ export function createSiteAccount({
   function updateHeaderIndicators() {
     const doc = view?.document;
     if (!doc) return;
-    const toggle = doc.querySelector('#greeting-toggle');
-    if (toggle) toggle.toggleAttribute('data-signed-in', session.authenticated);
     const displayName = session.account?.display_name || session.account?.email?.split('@')[0] || '';
     for (const link of doc.querySelectorAll('.menu-account')) {
       link.toggleAttribute('data-signed-in', session.authenticated);
@@ -231,7 +229,7 @@ export function createSiteAccount({
     }
     const summary = doc.querySelector('[data-sync-summary]');
     if (summary && session.authenticated) {
-      summary.textContent = 'Settings, greeting, Hop progress, Typing bests, LMA, and Zed config are synced.';
+      summary.textContent = 'Settings, Hop progress, Typing bests, LMA, and Zed config are synced.';
     }
   }
 

@@ -26,7 +26,7 @@
   <link href="/assets/css/tools.css?v=20261206-2" rel="stylesheet"/>
   <link href="/assets/css/motion.css?v=20261014-4" rel="stylesheet"/>
   <link href="/assets/css/workspace.css?v=20261206-2" rel="stylesheet"/>
-  <link href="/assets/css/quote.css?v=20261206-2" rel="stylesheet"/>
+  <link href="/assets/css/quote.css?v=20261208-1" rel="stylesheet"/>
   <link href="/assets/css/doodle.css?v=20261206-2" rel="stylesheet"/>
   <link href="/assets/css/ambient.css?v=20261014-4" rel="stylesheet"/>
   <link href="/assets/css/typing.css?v=20261206-2" rel="stylesheet"/>
@@ -80,24 +80,36 @@
       </div>
       </div>     </aside>
 
-     <aside aria-label="Greeting" class="greeting-section">
-      <button aria-controls="greeting-panel" aria-expanded="false" class="quote-toggle" id="greeting-toggle" aria-label="Greeting">
-       <span class="label-full" id="greeting-label">Hello!</span><span class="label-short" aria-hidden="true">Hi</span>
+     <aside aria-label="Quote of the day" class="quote-section">
+      <button aria-controls="quote-panel" aria-expanded="false" class="quote-toggle" id="quote-toggle" aria-label="Quote of the day">
+       <span class="label-full">Quote of the day</span><span class="label-short" aria-hidden="true">Quote</span>
       </button>
-      <div class="small-tool" hidden="" id="greeting-panel">
-       <div class="quote-body greeting-body">
-        <p class="greeting-text" id="greeting-text" aria-live="polite">Welcome, friend!</p>
-        <nav aria-label="Start something" class="greeting-links">
-         <a href="/editor/">Write code in Zed</a>
-         <a href="/lma/">Chat with LMA</a>
-         <a href="/terminal/">Open a terminal</a>
-         <a href="/games/hop/">Play Hop</a>
-        </nav>
-        <form class="greeting-name" id="greeting-form">
-         <label for="greeting-name">Your name</label>
-         <div><input autocomplete="nickname" id="greeting-name" maxlength="32" placeholder="friend" spellcheck="false"/><button class="tool-button" type="submit">Save</button></div>
-        </form>
-        <div class="quote-footer"><span>Saved in this browser only.</span><button class="tool-button" id="greeting-next" type="button">Another</button></div>
+      <div class="small-tool" hidden="" id="quote-panel">
+       <div class="quote-body">
+        <div class="quote-heading">
+         <span>
+          Quote of the day
+         </span>
+         <time id="quote-date">
+         </time>
+        </div>
+        <p id="quote-status" role="status">
+         Loading…
+        </p>
+        <figure hidden="" id="quote-content">
+         <blockquote id="quote-text">
+         </blockquote>
+         <figcaption id="quote-author">
+         </figcaption>
+        </figure>
+        <div class="quote-footer">
+         <a href="https://dumbapis.com/docs/daily-quote/" rel="noopener noreferrer" target="_blank">
+          Source ↗
+         </a>
+         <button class="tool-button" hidden="" id="quote-retry">
+          Retry
+         </button>
+        </div>
        </div>
       </div>
      </aside>
@@ -323,7 +335,7 @@
   </script>
   <script src="/assets/js/cps.js" type="module">
   </script>
-  <script src="/assets/js/greeting.js" type="module">
+  <script src="/assets/js/quote.js" type="module">
   </script>
   <script src="/assets/js/tools.js" type="module"></script>
   <script src="/assets/js/doodle.js" type="module"></script>
